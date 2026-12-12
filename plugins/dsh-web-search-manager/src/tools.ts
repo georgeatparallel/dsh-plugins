@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { applyWebSearchTool, applyWebFetchTool } from '@deepseek-ai/dsh-tool-web'
+import { applyWebSearchTool, applyWebFetchTool, inject as toolWebServices } from '@deepseek-ai/dsh-tool-web'
 import type { WebSearchManager } from './manager.ts'
 
 /**
@@ -10,7 +10,15 @@ import type { WebSearchManager } from './manager.ts'
 const WEB_SEARCH_SUMMARY_MAX_CHARS = 800
 
 export const name = 'dsh-web-search-manager-tools'
-export const inject = ['webSearchManager', 'web', 'tools', 'systemPrompt'] as const
+// The version of tool-web actually resolved by the host owns its injection
+// contract. RC1 requires agents even if only web_fetch is enabled.
+export const inject = ['webSearchManager', ...toolWebServices] as const
+const agentScoped = (toolWebServices as readonly string[]).includes('agents')
+type FetchRegistry = { get(name: 'web_fetch', scope: unknown): unknown }
+const mountSearch = applyWebSearchTool as (
+  ctx: Context, maxResults: number, maxQueries: number, summaryMaxChars: number, timeoutMs: number,
+  fetch: boolean | ((scope: unknown) => boolean),
+) => void
 /** Mount official tools in a disposable child scope, only while explicitly authorized. */
 export function apply(ctx: Context): void {
   const manager = (ctx as Context & { webSearchManager: WebSearchManager }).webSearchManager
@@ -31,8 +39,16 @@ export function apply(ctx: Context): void {
         name: 'managed-web-tool-scope',
         apply(child: Context) {
           const { maxResults, maxQueries, timeoutMs, maxFetchChars } = status.settings
-          if (status.searchActive) applyWebSearchTool(child, maxResults, maxQueries, WEB_SEARCH_SUMMARY_MAX_CHARS, timeoutMs, status.fetchActive)
-          if (status.fetchActive) applyWebFetchTool(child, timeoutMs, maxFetchChars)
+          let fetchRegistry: FetchRegistry | undefined
+          if (status.searchActive) {
+            mountSearch(child, maxResults, maxQueries, WEB_SEARCH_SUMMARY_MAX_CHARS, timeoutMs,
+              agentScoped ? scope => fetchRegistry?.get('web_fetch', scope) !== undefined : status.fetchActive)
+          }
+          if (status.fetchActive) {
+            // RC5 returns void; RC1 returns the readiness registry of this
+            // child. A different Agent's readiness must never enable guidance.
+            fetchRegistry = applyWebFetchTool(child, timeoutMs, maxFetchChars) as FetchRegistry | undefined
+          }
         },
       })
     }).catch(() => { stamp = ''; /* the provider guard remains fail-closed */ })

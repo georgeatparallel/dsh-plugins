@@ -49,6 +49,7 @@ import { installSandboxAndSecretGuard } from './sandbox-guard.ts'
 import { ShellBridge, type ShellEnvRegistryLike } from './shell.ts'
 import { SecretStore, SlotLock, type StoredSecret } from './store.ts'
 import { createRequestSecretTool, createSecretHttpTool, createSecretStatusTool } from './tools.ts'
+import { registerSecretTools } from './tool-registration.ts'
 
 export const name = PLUGIN_ID
 export const inject = ['tools', 'credentials', 'connection', 'webServer'] as const
@@ -186,25 +187,11 @@ export async function apply(ctx: Context, config: SandboxGuardConfig = {}): Prom
     syncShell()
   }).catch(() => { /* an empty registry is a valid start */ })
 
-  ctx.effect(() => {
-    const register = (definition: Record<string, unknown>, toolName: string) => {
-      if (host.tools.get(toolName)) {
-        logger.warn('tool.already-registered', 'Tool is already registered by another plugin; skipping.', { tool: toolName })
-        return () => {}
-      }
-      try { return host.tools.register(definition) }
-      catch (error) {
-        logger.warn('tool.register-failed', 'Tool registration failed.', { tool: toolName, reason: reasonOf(error) })
-        return () => {}
-      }
-    }
-    const disposers = [
-      register(createRequestSecretTool(runtime) as unknown as Record<string, unknown>, 'request_secret'),
-      register(createSecretStatusTool(runtime) as unknown as Record<string, unknown>, 'secret_status'),
-      register(createSecretHttpTool(runtime) as unknown as Record<string, unknown>, 'secret_http'),
-    ]
-    return () => { for (const dispose of disposers) dispose() }
-  }, 'secret-manager.tools')
+  ctx.effect(() => registerSecretTools(host, [
+    createRequestSecretTool(runtime),
+    createSecretStatusTool(runtime),
+    createSecretHttpTool(runtime),
+  ], logger), 'secret-manager.tools')
 
   ctx.effect(() => registerHostRpc(host, RPC_CHANNEL, createRpc(runtime), { maxBodyBytes: 32 * 1024, logger }), 'secret-manager.rpc')
 

@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import { apply as applyPiAi, type Config as PiAiConfig, type PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { canonicalJson, type PiAiProviderProfileValue } from './pi-ai-profiles.js'
@@ -10,6 +11,29 @@ export interface AdapterHandleLike {
 export interface LlmRegistryLike {
   registerAdapter(providers: string[], adapter: unknown): AdapterHandleLike
   listProviders?(): ReadonlyArray<{ id: string; name: string }>
+}
+
+interface NativeProviderHandle {
+  (): void
+  replace(profile: PiAiProviderProfile): void
+}
+
+interface NativeProviders {
+  register(id: string, profile: PiAiProviderProfile): NativeProviderHandle
+}
+
+const moduleRequire = createRequire(import.meta.url)
+
+export function hasNativePiAiProviderApi(): boolean {
+  // The public /provider entry was introduced with the scoped registry. On
+  // this host, waiting for its service is safer than starting a second adapter
+  // (or invoking its apply() with a legacy synthetic Context).
+  try {
+    moduleRequire.resolve('@deepseek-ai/dsh-llm-pi-ai/provider')
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+  }
 }
 
 interface CredentialsLike {
@@ -26,6 +50,9 @@ export class PiAiAdapterBridge {
   private currentProfiles: Record<string, PiAiProviderProfile> = {}
   private attachedLlm: LlmRegistryLike | undefined
   private activeHandle: AdapterHandleLike | undefined
+  private nativeProviders: NativeProviders | undefined
+  private readonly nativeHandles = new Map<string, NativeProviderHandle>()
+  private attachment: object | undefined
   private triggerUpdate: (() => void) | undefined
   private readonly registeredRouteIds = new Set<string>()
 
@@ -51,9 +78,33 @@ export class PiAiAdapterBridge {
   }
 
   attach(scopeCtx: Context, llm: LlmRegistryLike | undefined): () => void {
+    const native = scopeCtx.get?.('piAiProviders', false) as NativeProviders | undefined
+    if (!llm || typeof llm.registerAdapter !== 'function' || (!native && hasNativePiAiProviderApi())) return () => {}
     this.detach()
-    if (!llm || typeof llm.registerAdapter !== 'function') return () => {}
+    const attachment = {}
+    this.attachment = attachment
     this.attachedLlm = llm
+    const detach = () => { if (this.attachment === attachment) this.detach() }
+    if (native) {
+      try {
+        this.nativeProviders = native
+        this.reconcileNative(this.currentProfiles)
+      } catch (error) {
+        detach()
+        throw error
+      }
+      return detach
+    }
+    try {
+      this.attachLegacy(scopeCtx, llm)
+    } catch (error) {
+      detach()
+      throw error
+    }
+    return detach
+  }
+
+  private attachLegacy(scopeCtx: Context, llm: LlmRegistryLike): void {
     const volatileListeners: Array<() => void> = []
     const noopDirectory = Object.assign(() => {}, { replace() {} })
     const adapterLlm = {
@@ -122,9 +173,48 @@ export class PiAiAdapterBridge {
       for (const listener of volatileListeners) listener()
     }
     this.triggerUpdate()
-    return () => {
-      if (this.attachedLlm === llm) this.detach()
+  }
+
+  private reconcileNative(next: Record<string, PiAiProviderProfile>): void {
+    const registry = this.nativeProviders
+    if (!registry) return
+    const created: string[] = []
+    const changed: string[] = []
+    const foreign = this.foreignProviderIds()
+    try {
+      for (const [id, profile] of Object.entries(next)) {
+        const current = this.nativeHandles.get(id)
+        if (!current) {
+          if (foreign.has(id)) throw new Error('A New API provider route is already owned by another provider')
+          const handle = registry.register(id, profile)
+          this.nativeHandles.set(id, handle)
+          this.registeredRouteIds.add(id)
+          created.push(id)
+        } else if (canonicalJson(profile) !== canonicalJson(this.currentProfiles[id])) {
+          current.replace(profile)
+          changed.push(id)
+        }
+      }
+    } catch (error) {
+      // Each host replace is atomic. Restore earlier changes if a later
+      // registration is rejected, without touching routes we do not own.
+      for (const id of changed.reverse()) {
+        const original = this.currentProfiles[id]
+        if (original) this.nativeHandles.get(id)?.replace(original)
+      }
+      for (const id of created.reverse()) this.removeNative(id)
+      throw error
     }
+    for (const id of this.nativeHandles.keys()) {
+      if (!Object.hasOwn(next, id)) this.removeNative(id)
+    }
+  }
+
+  private removeNative(id: string): void {
+    const handle = this.nativeHandles.get(id)
+    this.nativeHandles.delete(id)
+    this.registeredRouteIds.delete(id)
+    handle?.()
   }
 
   apply(params: {
@@ -147,6 +237,7 @@ export class PiAiAdapterBridge {
       }
     }
     if (ops > 0) {
+      this.reconcileNative(next)
       this.currentProfiles = next
       this.triggerUpdate?.()
     }
@@ -154,6 +245,11 @@ export class PiAiAdapterBridge {
   }
 
   detach(): void {
+    this.attachment = undefined
+    this.nativeProviders = undefined
+    for (const id of this.nativeHandles.keys()) {
+      try { this.removeNative(id) } catch { /* host also disposes registrations with their fiber */ }
+    }
     const handle = this.activeHandle
     this.activeHandle = undefined
     this.triggerUpdate = undefined

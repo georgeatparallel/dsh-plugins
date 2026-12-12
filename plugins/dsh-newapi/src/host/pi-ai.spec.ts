@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildPiAiProviderProfile, createGroupProviderRecord, pickerPriceBadge } from './pi-ai-profiles.js'
 import { PiAiAdapterBridge } from './pi-ai-bridge.js'
 import { isLegacyGeneratedPiAiProfile, PiAiSettingsWriter, planProfileMutations } from './pi-ai-settings.js'
@@ -219,5 +219,83 @@ describe('pi-ai adapter bridge isolation', () => {
     expect(resolveCalls).toEqual([])
     bridge.dispose()
     expect(registered.at(-1)).toEqual([])
+  })
+})
+
+
+describe('pi-ai scoped provider registration (RC1)', () => {
+  const profile = buildPiAiProviderProfile({ site: site(), group: group(), models: [model({})] })!
+  const own = 'newapi-site-a-vip'
+  const other = 'outside'
+  const set = (id: string, next: typeof profile | undefined) => ({
+    desired: new Map([[id, next]]), ownedProviderIds: [id],
+  })
+  function harness() {
+    const active = new Map([[other, { ...profile, displayName: 'Outside', apiKeyEnv: 'OUTSIDE_REF' }]])
+    const replace = vi.fn((id: string, next: typeof profile) => { active.set(id, next) })
+    const register = vi.fn((id: string, next: typeof profile) => {
+      active.set(id, next)
+      return Object.assign(() => { active.delete(id) }, { replace: (row: typeof profile) => replace(id, row) })
+    })
+    const credentials = { resolve: vi.fn() }
+    const lookup = vi.fn((key: string) => key === 'piAiProviders' ? { register } : key === 'credentials' ? credentials : undefined)
+    const scope = { get: lookup }
+    const llm = {
+      registerAdapter: vi.fn(() => { throw new Error('Synthetic adapter must not be called') }),
+      listProviders: () => [...active].map(([id, next]) => ({ id, name: next.displayName ?? id })),
+    }
+    return { active, replace, register, credentials, lookup, scope, llm }
+  }
+
+  it('replays on attach, updates in place, removes owned routes, and never resolves credentials in the bridge', () => {
+    const h = harness()
+    const bridge = new PiAiAdapterBridge()
+    expect(bridge.apply(set(own, profile))).toEqual({ available: false, changed: true, ops: 1 })
+    const detach = bridge.attach(h.scope as never, h.llm)
+    expect(h.register).toHaveBeenCalledOnce()
+    expect(h.register).toHaveBeenCalledWith(own, expect.objectContaining({ apiKeyEnv: 'NEWAPI_SITE_A_VIP' }))
+    expect(h.llm.registerAdapter).not.toHaveBeenCalled()
+    expect(h.lookup).not.toHaveBeenCalledWith('credentials')
+    expect(h.credentials.resolve).not.toHaveBeenCalled()
+    expect(bridge.foreignProviderIds()).toEqual(new Set([other]))
+    expect(bridge.apply(set(own, { ...profile }))).toEqual({ available: true, changed: false, ops: 0 })
+    const renamed = { ...profile, displayName: 'New name' }
+    expect(bridge.apply(set(own, renamed))).toEqual({ available: true, changed: true, ops: 1 })
+    expect(h.replace).toHaveBeenCalledExactlyOnceWith(own, renamed)
+    expect(bridge.apply(set(own, undefined))).toEqual({ available: true, changed: true, ops: 1 })
+    expect(h.active.has(own)).toBe(false)
+    expect(h.active.get(other)?.apiKeyEnv).toBe('OUTSIDE_REF')
+    detach()
+    expect(bridge.available).toBe(false)
+  })
+
+  it('rejects a colliding route, undoes earlier changes and never withdraws a foreign registration', () => {
+    const h = harness()
+    const bridge = new PiAiAdapterBridge()
+    bridge.attach(h.scope as never, h.llm)
+    bridge.apply(set(own, profile))
+    const next = { ...profile, displayName: 'New name' }
+    const fresh = 'newapi-fresh'
+    expect(() => bridge.apply({
+      desired: new Map([[own, next], [fresh, next], [other, next]]), ownedProviderIds: [own, fresh, other],
+    })).toThrow('already owned by another provider')
+    expect(h.active.get(own)).toEqual(profile)
+    expect(h.active.has(fresh)).toBe(false)
+    expect(h.active.get(other)?.displayName).toBe('Outside')
+    expect(h.register.mock.calls.map(([id]) => id)).not.toContain(other)
+    expect(bridge.registeredProfiles()).toEqual({ [own]: profile })
+  })
+
+  it('does not let an obsolete disposer detach a newer fiber using the same LLM service', () => {
+    const h = harness()
+    const bridge = new PiAiAdapterBridge()
+    bridge.apply(set(own, profile))
+    const first = bridge.attach(h.scope as never, h.llm)
+    const second = bridge.attach(h.scope as never, h.llm)
+    first()
+    expect(h.active.has(own)).toBe(true)
+    second()
+    expect(h.active.has(own)).toBe(false)
+    expect(h.active.has(other)).toBe(true)
   })
 })
