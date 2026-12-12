@@ -22,6 +22,7 @@ const zh: Record<string, string> = {
   titleOn: '委派模式已开启',
   titleOff: '开启委派模式',
   incapable: '委派模式不可用',
+  ptcUnverified: '是否能调用子代理取决于当前会话的程序工具与权限',
   stale: '状态已在别处更改，已刷新',
   failed: '切换失败',
   locked: '只能在会话开始前选择委派模式',
@@ -132,6 +133,22 @@ describe('delegation new-session option', () => {
       expect(dom.window.document.body.textContent).toContain('委派模式不可用')
       await act(async () => button.click())
       expect(call.mock.calls.filter(args => args[0] === 'session.update')).toHaveLength(0)
+    })
+  })
+
+  it('lets users opt in with an explicit PTC warning without claiming tool availability', async () => {
+    const unknown = { capable: null, ptcUnverified: true }
+    const call = vi.fn(async (endpoint: string, _payload?: unknown) => endpoint === 'session.update'
+      ? ok(status({ ...unknown, enabled: true, revision: 1 }))
+      : ok(status(unknown)))
+    await mount(async (dom, render) => {
+      await render(actionFor(call))
+      const button = dom.window.document.querySelector<HTMLButtonElement>('.dlg-chip')!
+      expect(button.disabled).toBe(false)
+      expect(dom.window.document.body.textContent).toContain(zh.ptcUnverified)
+      await act(async () => button.click())
+      expect(call).toHaveBeenCalledWith('session.update', { sessionId: 's1', enabled: true, expectedRevision: 0 })
+      expect(button.getAttribute('aria-pressed')).toBe('true')
     })
   })
 

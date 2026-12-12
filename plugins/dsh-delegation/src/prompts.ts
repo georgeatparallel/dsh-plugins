@@ -35,6 +35,14 @@ For multi-component or multi-step implementation work, start by dispatching scop
 - Treat prompt guidance as role coordination; actual tool availability, sandbox boundaries, and approvals remain governed by the host. Keep user-facing updates in the user's language.`
 }
 
+export const PTC_COORDINATOR_PROMPT = `## Delegation mode (program tools)
+
+The user opted in to delegation for this session, but the host has not verified which program bindings this step exposes. Check the current program SDK: use a subagent binding through the program entry only if that exact binding is declared and allowed for this session. Never call a program binding directly. If no such binding is declared, continue the work directly without inventing a tool or changing permissions.
+
+When a permitted binding is present, delegate independent work in parallel with disjoint write scopes. Give each worker a concrete goal, working directory, owned scope, boundaries, dependencies, completion criteria, and requested verification evidence. Retain responsibility for integration, review and the final answer.`
+
+export const PTC_COORDINATOR_REMINDER = 'Delegation is conditional: use only subagent bindings explicitly declared in the current program SDK and allowed for this session. Without one, continue directly.'
+
 /** Executor policy for a subagent whose top-level session has delegation on. */
 export const EXECUTOR_PROMPT = `## Delegated task
 

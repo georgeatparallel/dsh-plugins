@@ -1,5 +1,4 @@
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { PREVIEW_CONTEXT_CHARS, PREVIEW_REQUEST_CHARS, PREVIEW_RESPONSE_CHARS } from './contracts.ts'
 
 export interface SourceReference {

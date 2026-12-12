@@ -45,13 +45,26 @@ export interface DelegationServiceDeps {
   readonly recent?: DelegationTableLike<RecentChoice>
   readonly sessionStore?: { get(id: string): DelegationSessionLike | undefined }
   readonly agents?: { get(id: string): DelegationAgentLike | undefined }
-  readonly tools?: { get(name: string, scope?: unknown): unknown }
+  readonly tools?: DelegationTools
   /** Durable turn-boundary projection, including inherited and resumed turns. */
   readonly hasStarted?: (session: DelegationSessionLike) => boolean
   /** Reads persisted headers for sessions that are not live (cold sessions). */
   readonly sessionQuery?: {
     observeSession(id: string, options: { signal?: AbortSignal; projectionMode?: string }): Promise<DelegationObservationLike>
   }
+}
+
+export interface DelegationTools {
+  get(name: string, scope?: unknown): unknown
+  /** Only the new root-registry API hides program bindings behind run_code. */
+  readonly setRoot?: unknown
+}
+
+export function lookupDelegationTools(tools: DelegationTools | undefined, scope: object) {
+  const direct = DELEGATION_TOOLS.filter(name => tools?.get(name, scope) !== undefined)
+  const ptcUnverified = direct.length === 0 && typeof tools?.setRoot === 'function'
+    && Boolean(tools.get('run_code', scope))
+  return { direct, ptcUnverified }
 }
 
 /**
@@ -133,9 +146,8 @@ export class DelegationService {
     const session = this.deps.sessionStore?.get(sessionId)
     const header = session ? session.header : await this.requireHeader(sessionId, signal)
     const agent = session ? this.deps.agents?.get(sessionId) : undefined
-    const capable = agent === undefined
-      ? null
-      : DELEGATION_TOOLS.some(name => this.deps.tools?.get(name, agent) !== undefined)
+    const availability = agent === undefined ? undefined : lookupDelegationTools(this.deps.tools, agent)
+    const capable = availability === undefined || availability.ptcUnverified ? null : availability.direct.length > 0
     const record = this.record(sessionId)
     return {
       sessionId,
@@ -144,6 +156,7 @@ export class DelegationService {
       revision: record?.revision ?? 0,
       locked: this.locked(session, agent),
       capable,
+      ...(availability?.ptcUnverified ? { ptcUnverified: true } : {}),
     }
   }
 

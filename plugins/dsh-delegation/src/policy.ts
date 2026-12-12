@@ -1,6 +1,6 @@
 import { isSubagentSession } from '@klarkxy/dsh-plugin-kit/contracts'
 import { DELEGATION_TOOLS } from './contracts.ts'
-import { coordinatorPrompt, coordinatorReminder, EXECUTOR_PROMPT, EXECUTOR_REMINDER } from './prompts.ts'
+import { coordinatorPrompt, coordinatorReminder, PTC_COORDINATOR_PROMPT, PTC_COORDINATOR_REMINDER, EXECUTOR_PROMPT, EXECUTOR_REMINDER } from './prompts.ts'
 
 export interface DelegationSessionLike {
   readonly id: string
@@ -14,6 +14,8 @@ export interface DelegationLookups {
   session(sessionId: string): DelegationSessionLike | undefined
   /** Whether a tool name resolves in this assembly's scope. */
   toolVisible(name: string, scope: unknown): boolean
+  /** Host exposes a PTC entry but cannot attest the current binding inventory. */
+  ptcUnverified?(scope: unknown): boolean
 }
 
 export interface DelegationAssembleContext {
@@ -42,7 +44,7 @@ function topLevelSession(
   return isSubagentSession(current) ? undefined : current
 }
 
-type Policy = { role: 'executor' } | { role: 'coordinator'; tools: readonly string[] }
+type Policy = { role: 'executor' | 'ptc-coordinator' } | { role: 'coordinator'; tools: readonly string[] }
 
 /** Both prompt surfaces must use the same role and capability decision. */
 function delegationPolicy(context: DelegationAssembleContext, lookups: DelegationLookups): Policy | undefined {
@@ -54,19 +56,22 @@ function delegationPolicy(context: DelegationAssembleContext, lookups: Delegatio
   }
   if (!lookups.record(session.id)?.enabled) return undefined
   const visible = DELEGATION_TOOLS.filter(name => lookups.toolVisible(name, context.scope))
-  return visible.length ? { role: 'coordinator', tools: visible } : undefined
+  if (visible.length) return { role: 'coordinator', tools: visible }
+  return lookups.ptcUnverified?.(context.scope) ? { role: 'ptc-coordinator' } : undefined
 }
 
 /** Static system guidance. No per-step counters or progress belong in this text. */
 export function delegationSectionText(context: DelegationAssembleContext, lookups: DelegationLookups): string {
   const policy = delegationPolicy(context, lookups)
   if (!policy) return ''
-  return policy.role === 'executor' ? EXECUTOR_PROMPT : coordinatorPrompt(policy.tools)
+  if (policy.role === 'coordinator') return coordinatorPrompt(policy.tools)
+  return policy.role === 'executor' ? EXECUTOR_PROMPT : PTC_COORDINATOR_PROMPT
 }
 
 /** Stable user-role context snapshot, refreshed by the host after compaction. */
 export function delegationReminderText(context: DelegationAssembleContext, lookups: DelegationLookups): string {
   const policy = delegationPolicy(context, lookups)
   if (!policy) return ''
-  return policy.role === 'executor' ? EXECUTOR_REMINDER : coordinatorReminder(policy.tools)
+  if (policy.role === 'coordinator') return coordinatorReminder(policy.tools)
+  return policy.role === 'executor' ? EXECUTOR_REMINDER : PTC_COORDINATOR_REMINDER
 }

@@ -1,6 +1,6 @@
 import type { Context } from "@deepseek-ai/cordis";
 import z from "@deepseek-ai/schemastery";
-import type { ToolDefinition, ToolRegistrationOptions } from "@deepseek-ai/dsh-tools";
+import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
 import { CREATOR_PRESET_ID } from "@klarkxy/dsh-plugin-kit/contracts";
 import { installPluginLogger } from "@klarkxy/dsh-plugin-kit/logger";
 
@@ -24,8 +24,19 @@ interface PromptSection {
   text: (context: { agent?: { ctx: Context } }) => string;
 }
 
+type CreatorSubject = { ctx?: Context };
+interface LegacyToolRegistrationOptions { when?: (scope: { agent: CreatorSubject }) => boolean }
+interface CreatorToolRegistry {
+  get(name: string, scope?: CreatorSubject): ToolDefinition | undefined;
+  getAll(scope?: CreatorSubject): readonly ToolDefinition[];
+}
+
 export interface CreatorPromptHost {
-  tools: { register(tool: ToolDefinition, options?: ToolRegistrationOptions): () => void };
+  tools: {
+    register(tool: ToolDefinition, options?: LegacyToolRegistrationOptions): () => void;
+    include?(source: CreatorToolRegistry): () => void;
+    setRoot?: unknown;
+  };
   systemPrompt: { section(section: PromptSection): () => void };
   agentPresets: { composedPreset(context: Context): string | undefined };
   effect(callback: () => () => void | Promise<void>, label: string): () => void;
@@ -45,25 +56,36 @@ export function resolveConfig(config: Config | undefined): Config {
 export function apply(ctx: Context & CreatorPromptHost, config: Config): void {
   resolveConfig(config);
   const logger = installPluginLogger(ctx, name);
-  // Both tools exist for plugin and preset development: the step-time condition
-  // keeps them out of sessions whose composition is not the Creator preset, so no
-  // other preset ever sees or dispatches them.
-  const creatorOnly: ToolRegistrationOptions = {
-    when: ({ agent }) => ctx.agentPresets.composedPreset(agent.ctx) === CREATOR_PRESET_ID,
-  };
+  // Look up the live effective preset, not the stored Session selection. A
+  // blank Agent can recompose into or out of Creator before its first turn.
+  const isCreator = (agent?: CreatorSubject) =>
+    agent?.ctx !== undefined && ctx.agentPresets.composedPreset(agent.ctx) === CREATOR_PRESET_ID;
   const client = new DocsClient();
   ctx.effect(() => () => client.dispose(), "dsh-dev-index.docs-client");
-  ctx.tools.register(docsTool(client, logger), creatorOnly);
   const registry = new PluginRegistry();
   ctx.effect(() => () => registry.dispose(), "dsh-dev-index.plugin-registry");
   const github = new GitHubClient();
   ctx.effect(() => () => github.dispose(), "dsh-dev-index.github-client");
-  ctx.tools.register(pluginsTool(registry, github, logger), creatorOnly);
+  const definitions = [docsTool(client, logger), pluginsTool(registry, github, logger)] as readonly ToolDefinition[];
+  if (typeof ctx.tools.setRoot === "function") {
+    // The 0.3 scoped root looks up included entries for the exact viewing
+    // Agent in both Native and PTC. Never offer entries to unscoped callers.
+    if (typeof ctx.tools.include !== "function") {
+      throw new Error("dsh-dev-index: scoped tool registry is unavailable");
+    }
+    const include = ctx.tools.include.bind(ctx.tools);
+    ctx.effect(() => include({
+      get: (name, agent) => isCreator(agent) ? definitions.find(tool => tool.name === name) : undefined,
+      getAll: agent => isCreator(agent) ? definitions : [],
+    }), "dsh-dev-index.creator-tools");
+  } else {
+    // RC5 evaluates the legacy condition for each Agent before dispatch.
+    const creatorOnly: LegacyToolRegistrationOptions = { when: ({ agent }) => isCreator(agent) };
+    for (const tool of definitions) ctx.effect(() => ctx.tools.register(tool, creatorOnly), "dsh-dev-index.creator-tool");
+  }
   ctx.effect(() => ctx.systemPrompt.section({
     name: "dsh-dev-index.creator-docs",
     order: 100,
-    text: ({ agent }) => agent !== undefined && ctx.agentPresets.composedPreset(agent.ctx) === CREATOR_PRESET_ID
-      ? CREATOR_GUIDANCE
-      : "",
+    text: ({ agent }) => isCreator(agent) ? CREATOR_GUIDANCE : "",
   }), "dsh-dev-index.creator-docs");
 }

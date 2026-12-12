@@ -13,7 +13,7 @@ import {
 } from './contracts.ts'
 import { delegationDomain,
   sessionStatusSchema, sessionUpdateSchema, settingsUpdateSchema } from './storage.ts'
-import { DelegationError, DelegationService, type DelegationAgentLike, type DelegationServiceDeps } from './service.ts'
+import { DelegationError, DelegationService, lookupDelegationTools, type DelegationAgentLike, type DelegationServiceDeps } from './service.ts'
 import { delegationSectionText, delegationReminderText, type DelegationLookups } from './policy.ts'
 
 export const name = PLUGIN_NAME
@@ -126,7 +126,9 @@ export async function apply(ctx: Context): Promise<void> {
   const lookups: DelegationLookups = {
     record: sessionId => service.record(sessionId),
     session: id => sectionSessions?.get(id),
-    toolVisible: (tool, scope) => sectionTools?.get(tool, scope) !== undefined,
+    toolVisible: (tool, scope) => scope !== undefined && sectionTools?.get(tool, scope) !== undefined,
+    ptcUnverified: scope => typeof scope === 'object' && scope !== null
+      && lookupDelegationTools(sectionTools, scope).ptcUnverified,
   }
   ctx.effect(() => ctx.systemPrompt.section({
     name: 'delegation:policy',

@@ -20,6 +20,7 @@ const zh = {
   titleOff: '开启委派模式：主代理把具体工作交给子代理；会话开始后保持锁定',
   locked: '请在会话开始前选择委派模式',
   incapable: '当前预设缺少子代理工具，需切换到带子代理工具的预设',
+  ptcUnverified: '可选择委派模式；是否能调用子代理取决于当前会话的程序工具与权限',
   stale: '状态已在别处更改，已刷新',
   failed: '切换失败',
 }
@@ -31,6 +32,7 @@ const en: Record<keyof typeof zh, string> = {
   titleOff: 'Turn on Delegation Mode: the main agent hands the work to subagents. Locked once the session starts.',
   locked: 'Choose Delegation Mode before the session starts',
   incapable: 'Delegation Mode unavailable: this preset has no subagent tools',
+  ptcUnverified: 'You can opt in. Subagent availability depends on this session’s program tools and permissions.',
   stale: 'State changed elsewhere; refreshed',
   failed: 'Could not toggle Delegation Mode',
 }
@@ -131,7 +133,8 @@ export function DelegationAction({ sessionId, call, subscribeGeneration, useSess
   }, [notice])
 
   const toggle = useCallback(async () => {
-    if (!status || saving || status.locked || sessionBlank === false || sessionRunning || submitting || status.capable !== true) return
+    if (!status || saving || status.locked || sessionBlank === false || sessionRunning || submitting
+      || (status.capable !== true && !status.ptcUnverified)) return
     const generation = generationRef.current
     readSeqRef.current += 1
     setSaving(true)
@@ -156,10 +159,11 @@ export function DelegationAction({ sessionId, call, subscribeGeneration, useSess
   }, [call, load, saving, sessionId, status, sessionBlank, sessionRunning, submitting])
 
   if (!status || status.role === 'executor' || sessionBlank === false) return null
-  const capable = status.capable === true
+  const canChoose = status.capable === true || status.ptcUnverified === true
   const enabled = status.enabled
   const locked = status.locked || sessionRunning || submitting
-  const tooltip = status.capable === false ? t('incapable') : locked ? t('locked') : notice ? t(notice) : enabled ? t('titleOn') : t('titleOff')
+  const tooltip = status.capable === false ? t('incapable') : locked ? t('locked') : notice ? t(notice)
+    : status.ptcUnverified ? t('ptcUnverified') : enabled ? t('titleOn') : t('titleOff')
   return (
     <span className="dlg-root dlg-action">
       <Tooltip label={tooltip} side="bottom" gap={4}>
@@ -168,7 +172,7 @@ export function DelegationAction({ sessionId, call, subscribeGeneration, useSess
           active={enabled}
           aria-pressed={enabled}
           aria-label={t('mode')}
-          disabled={!capable || locked || saving}
+          disabled={!canChoose || locked || saving}
           onClick={() => void toggle()}
         >
           <IconUsersOutlineRegular />
