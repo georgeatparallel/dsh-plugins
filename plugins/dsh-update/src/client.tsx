@@ -31,6 +31,7 @@ import {
   findLiveDesktopNewVersionButton,
   installUpdateButtonInterceptor,
   readClientRuntimeHints,
+  readDesktopUpdateHints,
   triggerNativeControlOnce,
   type InterceptedTrigger,
 } from './dsh-interceptor.ts'
@@ -306,20 +307,22 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
   async function checkDsh(options: {
     targetVersionHint?: string
     channelHint?: UpdateChannel
+    desktopPreview?: boolean
     forceRefresh?: boolean
   } = {}): Promise<DshUpdateCheckResult | null> {
     const hints = readClientRuntimeHints()
     const generation = ++dshCheckGeneration
     setState({ dshLoading: true, dshError: null })
     try {
+      const native = hints.hasDesktopBridge ? await readDesktopUpdateHints() : {}
+      if (generation !== dshCheckGeneration) return null
+      const desktopTargetVersion = native.desktopTargetVersion ?? options.targetVersionHint ?? hints.desktopTargetVersion
+      const channel = native.channel ?? options.channelHint ?? hints.channel
       const res = await rpcCall<DshUpdateCheckResult>('dsh.check', {
         ...(hints.clientVersion ? { clientVersion: hints.clientVersion } : {}),
-        ...(options.targetVersionHint || hints.desktopTargetVersion
-          ? { desktopTargetVersion: options.targetVersionHint ?? hints.desktopTargetVersion }
-          : {}),
-        ...(options.channelHint || hints.channel
-          ? { channel: options.channelHint ?? hints.channel }
-          : {}),
+        ...(desktopTargetVersion ? { desktopTargetVersion } : {}),
+        ...(channel ? { channel } : {}),
+        ...(hints.hasDesktopBridge || options.desktopPreview ? { desktopPreview: true } : {}),
         ...(options.forceRefresh ? { forceRefresh: true } : {}),
       })
       if (generation !== dshCheckGeneration) return null
@@ -411,6 +414,7 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
     void checkDsh({
       targetVersionHint: options.targetVersionHint,
       channelHint: options.channelHint,
+      desktopPreview: Boolean(options.interceptedButton),
       forceRefresh: options.forceRefresh,
     })
   }
@@ -488,6 +492,14 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
           applyingKey: null,
           modal: null,
           toastMessage: { tone: 'success', text: text.desktopDownloadTriggered },
+        })
+        return
+      }
+
+      if (modal.interceptedButton || status?.isDesktopHost || readClientRuntimeHints().hasDesktopBridge) {
+        setState({
+          applyingKey: null,
+          applyError: locale === 'zh' ? '桌面更新按钮已不可用，请重新打开更新预览。' : 'The desktop update action is no longer available. Reopen the preview.',
         })
         return
       }

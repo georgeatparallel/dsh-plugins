@@ -3,6 +3,7 @@ import { registerHostRpc, type HostRpcContext } from '@klarkxy/dsh-plugin-kit/ho
 import { installPluginLogger } from '@klarkxy/dsh-plugin-kit/logger'
 import {
   PLUGIN_NAME,
+  readUpdateChannel,
   RPC_CHANNEL,
   type DshApplyCliUpdateRequest,
   type DshUpdateCheckRequest,
@@ -98,10 +99,12 @@ export function apply(ctx: Context): void {
           if (endpoint === 'dsh.check') {
             const fixtureDsh = readFixture(host)?.dsh
             if (fixtureDsh) return { ok: true, value: fixtureDsh }
+            const channel = readUpdateChannel(body.channel)
             const req: DshUpdateCheckRequest = {
               ...(typeof body.clientVersion === 'string' ? { clientVersion: body.clientVersion } : {}),
               ...(typeof body.desktopTargetVersion === 'string' ? { desktopTargetVersion: body.desktopTargetVersion } : {}),
-              ...(body.channel === 'stable' || body.channel === 'prerelease' ? { channel: body.channel } : {}),
+              ...(channel ? { channel } : {}),
+              ...(body.desktopPreview === true ? { desktopPreview: true } : {}),
               ...(body.forceRefresh === true ? { forceRefresh: true } : {}),
             }
             const result = await resolver.checkDshUpdates(

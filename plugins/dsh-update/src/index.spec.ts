@@ -97,6 +97,26 @@ describe('dsh-update contracts & release range logic', () => {
   })
 })
 
+describe('Desktop preview uses the shell feed', () => {
+  it('never invents a desktop update from GitHub while retaining the CLI fallback', async () => {
+    const resolver = new ReleaseMetadataResolver({
+      env: {},
+      ghApiFn: async () => [
+        { tag_name: 'dsh-v0.3.0-rc.2', body: 'not in the shell rollout', prerelease: true },
+        { tag_name: 'dsh-v0.3.0-rc.1', body: 'current desktop rollout', prerelease: true },
+      ],
+    })
+    for (const channel of ['develop', 'nightly'] as const) {
+      expect(await resolver.checkDshUpdates('0.2.2-rc.5', false, { desktopPreview: true, channel }))
+        .toMatchObject({ targetVersion: null, hasUpdate: false, channel, releases: [] })
+      expect(await resolver.checkDshUpdates('0.2.2-rc.5', true, { desktopTargetVersion: '0.3.0-rc.1', channel }))
+        .toMatchObject({ targetVersion: '0.3.0-rc.1', hasUpdate: true, channel, releases: [{ version: '0.3.0-rc.1' }] })
+    }
+    expect(await resolver.checkDshUpdates('0.2.2-rc.5', false))
+      .toMatchObject({ targetVersion: '0.3.0-rc.2', hasUpdate: true })
+  })
+})
+
 describe('PluginUpdateService & Host RPC safety', () => {
   it('checks DSH and plugin updates in read-only mode and preserves Git bundle selection on confirmed update (#13609)', async () => {
     const resolver = new ReleaseMetadataResolver({
@@ -206,7 +226,7 @@ describe('PluginUpdateService & Host RPC safety', () => {
       isDesktopHost: () => true,
     })
 
-    const dshCheck = await resolver.checkDshUpdates('0.2.2-rc.2', true)
+    const dshCheck = await resolver.checkDshUpdates('0.2.2-rc.2', true, { desktopTargetVersion: '0.2.2-rc.4' })
     expect(dshCheck.hasUpdate).toBe(true)
     expect(dshCheck.releases.map(r => r.version)).toEqual(['0.2.2-rc.4', '0.2.2-rc.3'])
     expect(calls).toEqual([])

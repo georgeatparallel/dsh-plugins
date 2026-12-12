@@ -651,6 +651,10 @@ export function FixedChatConversationView(props: ConversationViewsProps) {
 /** Props supplied to the review-session Conversation host. */
 export type ReviewConversationPanelProps = PropsRuntime<'quick-review.conversation'> & PropsRenderFactories
 
+// A Review is pinned to its source workspace. In embedded mode a Hero workspace
+// choice must neither create/adopt a different session nor navigate the main app.
+const ignoreReviewWorkspacePick = async (): Promise<void> => {}
+
 /** Render the shared Conversation content for the embedded review Session. */
 export function ReviewConversationPanel({
   sessionId, useSession, useConversation, useSessions, renderFactorySlot,
@@ -665,7 +669,9 @@ export function ReviewConversationPanel({
   const settling = (shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true)
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
-  return renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero }, {
+  // 0.2 accepts structural input with extra fields; 0.3 requires this handler.
+  const content = { variant: 'embedded', phase, hero, onWorkspaceSelected: ignoreReviewWorkspacePick } as const
+  return renderFactorySlot('conversation.content', content, {
     slots: { views: FixedChatConversationView },
   })
 }

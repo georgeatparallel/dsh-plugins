@@ -49,6 +49,9 @@ export const inject = ['slots', 'locale', 'sessions'] as const
 /* The seat's cell: the native entry holds priority 0, reasoning-slider -1.
  * -2 makes this seat the winner while both are registered. */
 const MODEL_SEAT_PRIORITY = -2
+const HOST_MODEL_OPTIONS = 'conversation.input.model.options'
+const HOST_MODEL_PANE = 'conversation.input.model.pane'
+const MODEL_CARDS_PANE = 'klarkxy.model-picker.cards'
 
 /* --------------------------------------------------------------------------
  * Locale
@@ -69,6 +72,7 @@ export const dictZh = {
   'status.loading': '正在刷新模型列表…',
   'error.action': '模型操作失败：{message}',
   'action.retry': '重试',
+  'pane.cards': '模型卡片',
   'warning.unroutable': '当前模型不在可用目录中',
 }
 export const dictEn = {
@@ -85,6 +89,7 @@ export const dictEn = {
   'status.loading': 'Refreshing model list…',
   'error.action': 'Model operation failed: {message}',
   'action.retry': 'Retry',
+  'pane.cards': 'Model cards',
   'warning.unroutable': 'The selected model is not in the available catalog',
 }
 type PickerKey = keyof typeof dictZh
@@ -105,6 +110,17 @@ export function pickerCopy(locale: string | undefined): Translate {
  * ------------------------------------------------------------------------ */
 
 export const modelPickerCss = `${modelMenuCss}
+.dsh-model-picker-periodicSurface.dsh-model-picker-periodicInline {
+  position: relative; left: auto; top: auto; width: 100%;
+  min-width: 0; max-width: 100%; max-height: min(65vh, 36rem);
+  margin: 0; box-shadow: none;
+}
+.dsh-model-picker-nativeRow {
+  border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: inherit;
+  text-align: start; padding: 8px 10px; cursor: pointer;
+}
+.dsh-model-picker-nativeRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-model-picker-nativeRow:disabled { cursor: default; opacity: .6; }
 .dsh-model-picker-status {
   display: flex; flex-direction: column; gap: 4px; flex: none;
 }
@@ -1127,6 +1143,47 @@ export function ComposerModelSeat(props: InjectedSeatProps): ReactNode {
   </span>
 }
 
+/** 0.3 supplies its own pane owner, navigation, session lock and error toast. */
+export function NativeModelCardsPane(props: Pick<ModelSelectInjected, 'available' | 'directory' | 'load' | 'select'> & {
+  locked: boolean
+  t: Translate
+  locale?: string
+  reportFailure(message: string): void
+}): ReactNode {
+  const { directory, locked, reportFailure, select, t } = props
+  const snapshot = useSyncExternalStore(
+    useCallback(listener => directory.subscribe(listener), [directory]),
+    useCallback(() => directory.getSnapshot(), [directory]),
+    useCallback(() => directory.getSnapshot(), [directory]),
+  )
+  const prefsStore = periodicStore()
+  const prefs = useSyncExternalStore(
+    useCallback(listener => prefsStore.subscribe(listener), [prefsStore]),
+    useCallback(() => prefsStore.get(), [prefsStore]),
+    useCallback(() => prefsStore.get(), [prefsStore]),
+  )
+  useEffect(() => { if (props.available) props.load() }, [props.available, props.load])
+  if (!props.available) return null
+  const busy = snapshot.status === 'selecting' || snapshot.pending !== null
+  const choices = directoryChoices(snapshot.groups)
+  return <>
+    <style data-plugin="@klarkxy/dsh-model-picker">{modelPickerCss}</style>
+    <PeriodicCardMenu
+      inline open onOpenChange={() => {}} anchor={null} locale={props.locale}
+      modelLabel={t('pane.cards')} emptyLabel={t('empty.models')}
+      choices={choices} selected={snapshot.current ?? undefined}
+      selectedEffort={snapshot.current?.reasoningEffort} disabled={locked} busy={busy}
+      prefs={prefs} onPrefsChange={update => prefsStore.set(update(prefsStore.get()))}
+      onPickCard={(route, reasoningEffort) => {
+        if (locked || busy) return
+        void select({ ...route, reasoningEffort }).then(result => {
+          if (result !== undefined && !result.ok) reportFailure(result.error.message)
+        }, error => { reportFailure(error instanceof Error ? error.message : String(error)) })
+      }}
+    />
+  </>
+}
+
 /** Bare-menu fallback used only if the factory never registered. */
 function ModelMenuFallback(props: {
   t: Translate
@@ -1279,43 +1336,108 @@ export function apply(ctx: Context): void {
 
   ctx.inject(['modelDirectories'], scope => {
     const directories = scope.modelDirectories
-    scope.slots.inject('conversation.input.model', () => scope.slots.register({
-      name: 'conversation.input.model',
-      priority: MODEL_SEAT_PRIORITY,
-      locale: NS,
-      inject: (sessionId): ModelSelectInjected => {
-        const unavailable: ModelSelectInjected = {
-          available: false,
-          directory: {
-            getSnapshot: () => EMPTY_STATE,
-            subscribe: () => () => {},
-            update: () => {},
-            set: () => {},
+    const face = (sessionId: Parameters<typeof directories.directoryFor>[0]): ModelSelectInjected => {
+      const unavailable: ModelSelectInjected = {
+        available: false,
+        directory: {
+          getSnapshot: () => EMPTY_STATE,
+          subscribe: () => () => {},
+          update: () => {},
+          set: () => {},
+        },
+        load: () => {},
+        resolveText: text => ctx.locale?.resolveText(text) ?? String(text),
+        select: async () => undefined,
+      }
+      if (scope.sessions?.subagentAddress?.(sessionId) !== undefined) return unavailable
+      try {
+        const directory = directories.directoryFor(sessionId)
+        return {
+          available: true,
+          directory: directory.store,
+          load: () => {
+            void directory.load().catch(error => {
+              logger.warn('directory.load-failed', 'Model directory load failed.', error, { sessionId })
+            })
           },
-          load: () => {},
           resolveText: text => ctx.locale?.resolveText(text) ?? String(text),
-          select: async () => undefined,
+          select: createPreferredSelect(directory, preference, logger),
         }
-        if (scope.sessions?.subagentAddress?.(sessionId) !== undefined) return unavailable
-        try {
-          const directory = directories.directoryFor(sessionId)
-          return {
-            available: true,
-            directory: directory.store,
-            load: () => {
-              void directory.load().catch(error => {
-                logger.warn('directory.load-failed', 'Model directory load failed.', error, { sessionId })
-              })
-            },
-            resolveText: text => ctx.locale?.resolveText(text) ?? String(text),
-            select: createPreferredSelect(directory, preference, logger),
+      } catch (error) {
+        logger.warn('directory.unavailable', 'Could not resolve model directory for session.', error, { sessionId })
+        return unavailable
+      }
+    }
+
+    // Feature-detect the sibling keyed pane declared by the native chooser.
+    // On 0.3, use its extension point rather than competing for ownership;
+    // otherwise the shipped Team mode and third-party panes are unreachable.
+    // The type-only 0.2 host API does not know the future slot name, but the
+    // runtime inject tolerates undeclared seats and owns lifetime cleanup.
+    scope.effect(() => {
+      type SessionId = Parameters<typeof face>[0]
+      type HostPaneArgs = ReturnType<typeof face> & {
+        locked: boolean; t: Translate; reportFailure(message: string): void
+      }
+      type HostOptionsArgs = {
+        locked: boolean; t: Translate; openPane(pane: { key: string; title: string }): void
+      }
+      let modelSeatMounted = false
+      let nativePaneMounted = false
+      let stopped = false
+      let queued = false
+      let dropLegacy: (() => void) | undefined
+      // A native model owner may declare panes after the composer mount. Wait
+      // one turn so either load order has one picker owner and no stale shadow.
+      const syncLegacy = (): void => {
+        if (queued || stopped) return
+        queued = true
+        queueMicrotask(() => {
+          queued = false
+          if (stopped) return
+          if (!modelSeatMounted || nativePaneMounted) {
+            dropLegacy?.()
+            dropLegacy = undefined
+          } else if (dropLegacy === undefined) {
+            dropLegacy = scope.slots.register({
+              name: 'conversation.input.model', priority: MODEL_SEAT_PRIORITY, locale: NS, inject: face,
+            }, ComposerModelSeat as never)
           }
-        } catch (error) {
-          logger.warn('directory.unavailable', 'Could not resolve model directory for session.', error, { sessionId })
-          return unavailable
+        })
+      }
+      const stopLegacy = scope.slots.inject('conversation.input.model', () => {
+        modelSeatMounted = true
+        syncLegacy()
+        return () => {
+          modelSeatMounted = false
+          dropLegacy?.()
+          dropLegacy = undefined
         }
-      },
-    }, ComposerModelSeat as never))
+      })
+      const stopNative = scope.slots.inject(HOST_MODEL_PANE as never, () => {
+        nativePaneMounted = true
+        syncLegacy()
+        const pane = scope.slots.register({
+          name: HOST_MODEL_PANE, key: MODEL_CARDS_PANE, locale: NS, inject: (sessionId: SessionId) => face(sessionId),
+        } as never, ((props: HostPaneArgs) => <NativeModelCardsPane
+          {...props} locale={ctx.locale?.getSnapshot().active}
+        />) as never)
+        const options = scope.slots.inject(HOST_MODEL_OPTIONS, () => scope.slots.register({
+          name: HOST_MODEL_OPTIONS, id: MODEL_CARDS_PANE, locale: NS,
+        }, (({ locked, t, openPane }: HostOptionsArgs) => <button
+          type="button" role="menuitem" data-model-menu-pane={MODEL_CARDS_PANE}
+          className="dsh-model-picker-nativeRow" disabled={locked}
+          onClick={() => { if (!locked) openPane({ key: MODEL_CARDS_PANE, title: t('pane.cards') }) }}
+        >{t('pane.cards')}</button>) as never))
+        return () => {
+          options()
+          pane()
+          nativePaneMounted = false
+          syncLegacy()
+        }
+      })
+      return () => { stopped = true; stopNative(); stopLegacy() }
+    }, 'model-picker.host-menu')
   })
 }
 

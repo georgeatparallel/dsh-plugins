@@ -171,6 +171,8 @@ export interface PeriodicCardMenuProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly anchor: ReactNode
+  /** Use the host pane's own focus and placement instead of a second portal. */
+  readonly inline?: boolean
   readonly choices: readonly ModelMenuChoice[]
   readonly selected?: { readonly provider: string; readonly model: string }
   readonly selectedEffort?: string
@@ -190,13 +192,13 @@ export interface PeriodicCardMenuProps {
 
 export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
   const {
-    locale, open, onOpenChange, anchor, choices, selected, selectedEffort,
+    locale, open, onOpenChange, anchor, inline = false, choices, selected, selectedEffort,
     leading = [], onPickLeading, onPickCard, menuHeader, disabled = false, busy = false,
     emptyLabel, modelLabel, listClassName, prefs, onPrefsChange,
   } = props
 
   const copy = useMemo(() => periodicCopy(locale), [locale])
-  const rootRef = useRef<HTMLSpanElement | null>(null)
+  const rootRef = useRef<HTMLElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const gridRef = useRef<HTMLDivElement | null>(null)
   const filterInputRef = useRef<HTMLInputElement | null>(null)
@@ -300,7 +302,7 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
   }, [open])
 
   useEffect(() => {
-    if (!open) return
+    if (inline || !open) return
     const onOutside = (event: MouseEvent): void => {
       const target = event.target as Node
       // A mousedown outside the open context menu closes just the menu; only a
@@ -351,10 +353,10 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
       document.removeEventListener('keydown', onEscape)
       document.removeEventListener('keydown', onTypeKey)
     }
-  }, [open, onOpenChange, editingKey, openMenuKey, contextMenu, query, gated])
+  }, [open, onOpenChange, editingKey, openMenuKey, contextMenu, query, gated, inline])
 
   useLayoutEffect(() => {
-    if (!open) { setPanelPos(null); return }
+    if (inline || !open) { setPanelPos(null); return }
     const place = (): void => {
       const trigger = rootRef.current
       const panel = panelRef.current
@@ -385,7 +387,7 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open, cards.length, prefs.cardWidth])
+  }, [open, cards.length, prefs.cardWidth, inline])
 
   // Measure the freshly mounted context menu, clamp it inside the panel, and
   // hand focus to its first enabled item for keyboard users.
@@ -495,24 +497,24 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
 
   const hasCustomOrder = prefs.order.length > 0 || Object.keys(prefs.aliases).length > 0
 
-  const panel = open && typeof document !== 'undefined'
-    ? createPortal(
+  const panel = open
+    ? (
         <MenuSurface
           ref={panelRef}
           id={`${id}-periodic`}
-          role="menu"
+          role={inline ? "group" : "menu"}
           aria-label={modelLabel}
-          className={`dsh-model-picker dsh-model-picker-periodicSurface${listClassName ? ` ${listClassName}` : ''}`}
+          className={`dsh-model-picker dsh-model-picker-periodicSurface${inline ? " dsh-model-picker-periodicInline" : ""}${listClassName ? ` ${listClassName}` : ''}`}
           style={{
-            left: panelPos?.left,
-            top: panelPos?.top,
+            left: inline ? undefined : panelPos?.left,
+            top: inline ? undefined : panelPos?.top,
             '--_card-w': `${prefs.cardWidth}px`,
           } as CSSProperties}
           data-placement={panelPos?.placement}
           onClick={() => { if (openMenuKey !== null) setOpenMenuKey(null) }}
         >
           <div className="dsh-model-picker-toolbar">
-            <div className="dsh-model-picker-viewSwitch" role="group" aria-label={modelLabel}>
+            {!inline && <div className="dsh-model-picker-viewSwitch" role="group" aria-label={modelLabel}>
               <button
                 type="button"
                 className="dsh-model-picker-viewBtn"
@@ -531,7 +533,7 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
               >
                 {copy.viewList}
               </button>
-            </div>
+            </div>}
             <span className="dsh-model-picker-filterWrap">
               <Input
                 ref={filterInputRef}
@@ -1027,14 +1029,14 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
           <div className="dsh-model-picker-foot">
             <span>{copy.hint}</span>
           </div>
-        </MenuSurface>,
-        document.body,
+        </MenuSurface>
       )
     : null
 
+  if (inline) return <div ref={node => { rootRef.current = node }} className="dsh-model-picker">{panel}</div>
   return (
     <span
-      ref={rootRef}
+      ref={node => { rootRef.current = node }}
       className="dsh-model-menu-root dsh-model-picker"
       onClick={event => {
         if (disabled || event.defaultPrevented) return
@@ -1044,7 +1046,7 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
       }}
     >
       {trigger}
-      {panel}
+      {panel && typeof document !== 'undefined' ? createPortal(panel, document.body) : null}
     </span>
   )
 }

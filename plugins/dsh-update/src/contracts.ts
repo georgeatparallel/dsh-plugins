@@ -28,11 +28,19 @@ export interface ReleaseLogEntry {
   prerelease: boolean
 }
 
-export type UpdateChannel = 'stable' | 'prerelease'
+export type UpdateChannel = 'stable' | 'develop' | 'nightly' | 'prerelease'
+
+/** Preserve native feed identity; the generic prerelease lane is only a fallback. */
+export function readUpdateChannel(value: unknown): UpdateChannel | undefined {
+  if (value === 'stable' || value === 'develop' || value === 'nightly' || value === 'prerelease') return value
+  return value === 'beta' ? 'prerelease' : undefined
+}
 
 export interface DshUpdateCheckRequest {
   clientVersion?: string
   desktopTargetVersion?: string
+  /** This request is for the Desktop shell's feed, not the GitHub latest release. */
+  desktopPreview?: boolean
   channel?: UpdateChannel
   forceRefresh?: boolean
 }

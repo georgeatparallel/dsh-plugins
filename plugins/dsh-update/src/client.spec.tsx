@@ -10,7 +10,51 @@ import {
   type ClientHostContext,
 } from './client.tsx'
 import { RPC_CHANNEL } from './contracts.ts'
-import { installUpdateButtonInterceptor, matchInterceptableTrigger } from './dsh-interceptor.ts'
+import { installUpdateButtonInterceptor, matchInterceptableTrigger, readClientRuntimeHints, readDesktopUpdateHints } from './dsh-interceptor.ts'
+
+describe('shell update bridge compatibility', () => {
+  it.each(['develop', 'nightly', 'stable'] as const)('uses the exact target and preserves %s independently from SemVer', async channel => {
+    const calls: unknown[] = []
+    const nativeOpen = vi.fn()
+    const controller = createUpdateClientController({
+      connection: { rpc: { call: async (_route, _endpoint, payload) => {
+        calls.push(payload)
+        return { ok: true, value: {} }
+      } } },
+    })
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'dshDesktop')
+    Object.defineProperty(globalThis, 'dshDesktop', { configurable: true, value: {
+      protocolVersion: 1,
+      updates: {
+        open: nativeOpen,
+        status: async () => ({ phase: 'available', version: '0.3.0-rc.1' }),
+        channels: { get: async () => ({ channel, changing: false }) },
+      },
+    } })
+    try {
+      await controller.checkDsh({ targetVersionHint: '0.2.3-alpha.4', channelHint: 'prerelease' })
+      expect(calls).toEqual([{ desktopPreview: true, desktopTargetVersion: '0.3.0-rc.1', channel }])
+      expect(nativeOpen).not.toHaveBeenCalled()
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'dshDesktop', previous)
+      else Reflect.deleteProperty(globalThis, 'dshDesktop')
+    }
+  })
+
+  it('distinguishes Web placeholders, old carriers and failing or non-available 0.3 status', async () => {
+    expect(readClientRuntimeHints({ dshDesktop: { protocolVersion: 1 } }).hasDesktopBridge).toBe(false)
+    expect(readClientRuntimeHints({ dshDesktop: { updates: { getSnapshot: () => ({ version: '0.2.2-rc.5', channel: 'nightly' }) } } }))
+      .toEqual({ hasDesktopBridge: true, desktopTargetVersion: '0.2.2-rc.5', channel: 'nightly' })
+    expect(await readDesktopUpdateHints({ dshDesktop: { updates: {
+      status: async () => ({ phase: 'checking', version: '0.3.0-rc.1' }),
+      channels: { get: async () => { throw new Error('IPC unavailable') } },
+    } } })).toEqual({})
+    expect(await readDesktopUpdateHints({ dshDesktop: { updates: {
+      status: async () => ({ phase: 'available', version: '0.3.0-rc.1', configurationError: 'read' }),
+      channels: { get: async () => ({ channel: 'develop', changing: true }) },
+    } } })).toEqual({})
+  })
+})
 
 describe('dsh-update client button interception & confirmation flow', () => {
   it('intercepts clicking [新版本] before download starts, shows Release Logs, and triggers download ONLY on confirm', async () => {
