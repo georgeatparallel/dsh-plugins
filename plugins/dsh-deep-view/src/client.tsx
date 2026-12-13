@@ -28,6 +28,7 @@ import { SELECTION_INTERACTION_ID, SelectionPopover, admitsSelection, type Selec
 import { DeepViewFence, type DeepViewFenceProps } from './fence.tsx'
 import { DeepViewHtmlFence } from './html-fence.tsx'
 import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES } from './parser.ts'
+import { compileDeepUiLang } from './lang/index.ts'
 
 export const name = 'dsh-deep-view-client'
 export const inject = ['slots', 'connection', 'locale'] as const
@@ -61,7 +62,7 @@ function argField(args: ToolArgsView | undefined, key: string): unknown {
   const value = args.value(key)
   return value !== undefined ? value : args.text(key)
 }
-export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { presentation?: ViewPresentation; legacy?: LegacyViewSummary; title: unknown; view: unknown; viewReady: boolean; phase: string; isError: boolean } {
+export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { presentation?: ViewPresentation; legacy?: LegacyViewSummary; title: unknown; view: unknown; viewReady: boolean; phase: string; isError: boolean; invalid?: string } {
   const block = props.block
   const phase = props.phase ?? (block.kind === 'tool-result' ? 'result' : 'start')
   const isError = phase === 'result' && block.isError === true
@@ -101,7 +102,18 @@ export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { p
   const title = argField(args, 'title')
   const viewReady = phase !== 'preparing' || isArgsView(args) && args.complete('view')
   const view = viewReady ? argField(args, 'view') : undefined
-  return { title, view, viewReady, phase, isError }
+  // A settled result's card is its presentation meta, and a show_view view_id
+  // string is a patch the host merges into the current card; neither is compiled
+  // from args. ask_view has no view_id and always compiles its view whole.
+  const patch = block.name !== 'ask_view' && argField(args, 'view_id') !== undefined
+  if (typeof view !== 'string' || phase === 'result' || patch) return { title, view, viewReady, phase, isError }
+  // A Deep View Lang string compiles here the way the host's ask_view/show_view
+  // do; a blocking ask_view only returns once this card has been answered.
+  const compiled = compileDeepUiLang(view, true)
+  if (compiled.state !== 'complete') {
+    return { title, view, viewReady, phase, isError, invalid: compiled.state === 'invalid' ? compiled.error : 'Deep View Lang did not compile to a complete card' }
+  }
+  return { title: title === undefined || title === null ? compiled.shown.title : title, view: compiled.shown.view, viewReady, phase, isError }
 }
 type ViewStore = ReturnType<typeof createViewStateStore>
 type SharedViewProps = ToolViewProps & {
@@ -266,7 +278,7 @@ export function ToolCallView(props: SharedViewProps) {
     return <DvuiRoot><LegacyViewCard legacy={legacy} t={viewT(t)} /></DvuiRoot>
   }
   if (read.isError || !shown) {
-    if (read.phase !== 'result' && !read.isError) return <DvuiRoot className="dvui-tool-loading" role="status">{t('preparing')}</DvuiRoot>
+    if (read.phase !== 'result' && !read.isError && read.invalid === undefined) return <DvuiRoot className="dvui-tool-loading" role="status">{t('preparing')}</DvuiRoot>
     return <DvuiRoot className="dvui-tool-error" role="status">{t(read.isError ? 'error' : 'invalid')}</DvuiRoot>
   }
   const busy = status?.state === 'sending' || status?.state === 'filling'
@@ -434,7 +446,7 @@ export function ToolCallStatus(props: ToolViewProps & { store: ViewStore; call(e
       callId: props.callId, originCallId: props.callId })
   }, [read.presentation, props.store, props.sessionId, props.callId])
   useEffect(() => {
-    if (!running || !shown || !isActivityView(shown.view)) {
+    if (!running || !shown || shown.awaitReply || !isActivityView(shown.view)) {
       props.store.clearProgress(props.sessionId)
       return
     }
@@ -449,12 +461,13 @@ export function ToolCallStatus(props: ToolViewProps & { store: ViewStore; call(e
     return <DvuiRoot><LegacyViewCard legacy={legacy} t={viewT(t as UiT)} /></DvuiRoot>
   }
   if (read.phase !== 'preparing' && !read.isError && shown && !superseded && !tailOwned
-    && (!running || (!isActivityView(shown.view) && progress?.callId !== props.callId))
+    // An answer card always mounts ToolCallView, which hands its pending question to the dock.
+    && (!running || shown.awaitReply || (!isActivityView(shown.view) && progress?.callId !== props.callId))
     && (running || !shown.awaitReply)) {
     return <ToolCallView {...props} surface="inline" liveSnapshot={live?.originCallId === props.callId} />
   }
   return <DvuiRoot className="dvui-tool-loading" role="status">{t(read.isError ? 'error'
-    : read.phase === 'result' && !read.presentation ? 'invalid'
+    : (read.phase === 'result' && !read.presentation) || (read.phase === 'start' && read.invalid !== undefined) ? 'invalid'
     : read.phase === 'result' ? 'prepared' : 'preparing')}</DvuiRoot>
 }
 
