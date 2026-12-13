@@ -31,8 +31,17 @@ export interface ModelMenuChoice {
   readonly officialPriceLabel?: string
 }
 
-/** Both services are required: Cordis checks the nested namespace separately. */
+/** @deprecated Legacy namespace dependencies; use modelCatalogInject for both runtimes. */
 export const MODEL_CATALOG_INJECT = ['remote', 'remote.session'] as const
+
+/**
+ * Either version-specific namespace may be absent. Cordis inject metadata does
+ * not make a dependency optional, so depend only on the shared root and use
+ * Context.get() to read the optional namespace at call time.
+ */
+export function modelCatalogInject<T extends string>(...services: readonly T[]) {
+  return [...services, 'remote'] as const
+}
 
 export interface ModelCatalogFailure {
   readonly id: string
@@ -42,7 +51,9 @@ export interface ModelCatalogFailure {
 
 /** The catalog face this helper needs; stays structural so hosts may add more. */
 export interface ModelCatalogClient {
+  get?(name: string): unknown
   readonly remote?: {
+    readonly models?: { readonly catalog?: () => Promise<unknown> }
     readonly session?: { readonly modelCatalog?: () => Promise<unknown> }
   }
 }
@@ -94,13 +105,18 @@ export function checkedModelCatalog(value: unknown): unknown {
   return root
 }
 
-/** Read through the injected session namespace; absence and rejection are errors. */
+/** Pick the host's catalog API, never retrying a current-host error through the legacy route. */
 export async function readModelCatalog(client: ModelCatalogClient): Promise<unknown> {
-  const session = client.remote?.session
-  if (typeof session?.modelCatalog !== 'function') {
-    throw new Error('Model catalog unavailable: inject both remote and remote.session.')
-  }
-  return checkedModelCatalog(await session.modelCatalog())
+  // Cordis's explicit get can probe optional services without declaring an
+  // inject that would keep the entire client plugin inactive on the other RC.
+  type Namespaces = NonNullable<ModelCatalogClient['remote']>
+  const models = typeof client.get === 'function'
+    ? client.get('remote.models') as Namespaces['models'] : client.remote?.models
+  if (typeof models?.catalog === 'function') return checkedModelCatalog(await models.catalog())
+  const session = typeof client.get === 'function'
+    ? client.get('remote.session') as Namespaces['session'] : client.remote?.session
+  if (typeof session?.modelCatalog === 'function') return checkedModelCatalog(await session.modelCatalog())
+  throw new Error('Model catalog unavailable: enable the host model catalog (remote.models or legacy remote.session).')
 }
 
 /** Provider failures are partial results, not a transport failure. */

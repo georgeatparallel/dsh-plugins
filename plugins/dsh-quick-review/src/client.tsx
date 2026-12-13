@@ -8,7 +8,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  MODEL_CATALOG_INJECT, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
+  modelCatalogInject, type ModelCatalogClient, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
 } from '@klarkxy/dsh-model-route'
 import { ModelCatalogStatus, ModelMenu, modelMenuCss, useModelCatalog } from '@klarkxy/dsh-model-route/ui'
 import { renderModelPicker, useModelMenuAnchor, type RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
@@ -26,7 +26,7 @@ import {
 } from './contracts.ts'
 
 export const name = 'dsh-quick-review-client'
-export const inject = ['slots', 'connection', 'locale', 'sessions', 'sidebarRight', 'resources', 'sidebarRightTabs', ...MODEL_CATALOG_INJECT] as const
+export const inject = modelCatalogInject('slots', 'connection', 'locale', 'sessions', 'sidebarRight', 'resources', 'sidebarRightTabs')
 
 const NS = 'dsh-quick-review.action'
 
@@ -799,7 +799,7 @@ declare module '@deepseek-ai/cordis' {
 
 type Client = Context & {
   connection: ConnectionLike
-  remote?: { session?: { modelCatalog?: () => Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
   sessions: ISessions
   resources: { register(provider: ResourceProvider<'quickreview'>): () => void }
   sidebarRight: { openResource(address: string, options?: { preferNewPane?: boolean }): void }

@@ -59,7 +59,7 @@ test('the permission seat keeps its replacement wait; settings join the shared S
     inject: (names, callback) => { dependencies.push(names); callback({ remote: { $mount: async () => async () => {} }, effect: () => {} }); },
   });
   client.apply(ctx);
-  assert.deepEqual(client.inject, ['slots', 'connection', 'remote', 'remote.session', 'locale']);
+  assert.deepEqual(client.inject, ['slots', 'connection', 'locale', 'remote']);
   assert.deepEqual(dependencies, [['remote']]);
   // The composer permission control keeps its own inject(); the shared page's
   // settings.section wait, this plugin's item wait and the nav-icon wait all

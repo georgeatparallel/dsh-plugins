@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { catalogFailures, checkedModelCatalog, knownModelFromChoices, MODEL_CATALOG_INJECT, modelCatalogFailures, modelMenuEffortOptions, parseModelMenuChoices, readModelCatalog } from './catalog.ts'
+import { catalogFailures, checkedModelCatalog, knownModelFromChoices, MODEL_CATALOG_INJECT, modelCatalogInject, modelCatalogFailures, modelMenuEffortOptions, parseModelMenuChoices, readModelCatalog } from './catalog.ts'
 
 const CATALOG = {
   groups: [
@@ -24,6 +24,7 @@ describe('checked host catalog', () => {
     expect(catalogFailures(null)).toEqual([])
     expect(modelCatalogFailures(undefined)).toEqual([])
     expect(MODEL_CATALOG_INJECT).toEqual(['remote', 'remote.session'])
+    expect(modelCatalogInject('slots')).toEqual(['slots', 'remote'])
   })
 
   it.each([null, {}, { groups: {} }, { groups: [null] }, { groups: [{ id: 'p' }] },
@@ -36,9 +37,25 @@ describe('checked host catalog', () => {
     expect(catalogFailures(value)).toEqual([])
   })
 
+  it('prefers the current namespace without falling back after a denial or failure', async () => {
+    let legacyReads = 0
+    const session = { modelCatalog: async () => { legacyReads += 1; return CATALOG } }
+    const currentCatalog = { groups: [] }
+    await expect(readModelCatalog({
+      remote: { models: { catalog: async () => currentCatalog }, session },
+    })).resolves.toBe(currentCatalog)
+    await expect(readModelCatalog({
+      remote: { models: { catalog: async () => ({ ok: false, error: { message: 'denied' } }) }, session },
+    })).rejects.toThrow('denied')
+    await expect(readModelCatalog({
+      remote: { models: { catalog: async () => { throw new Error('connection lost') } }, session },
+    })).rejects.toThrow('connection lost')
+    expect(legacyReads).toBe(0)
+  })
+
   it('rejects dependency absence, sync throws, async failures and error envelopes', async () => {
     for (const client of [{}, { remote: {} }, { remote: { session: {} } }]) {
-      await expect(readModelCatalog(client)).rejects.toThrow('inject both remote and remote.session')
+      await expect(readModelCatalog(client)).rejects.toThrow('Model catalog unavailable')
     }
     await expect(readModelCatalog({ remote: { session: { modelCatalog() { throw new Error('sync') } } } })).rejects.toThrow('sync')
     await expect(readModelCatalog({ remote: { session: { modelCatalog: async () => { throw new Error('offline') } } } })).rejects.toThrow('offline')

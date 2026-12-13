@@ -34,7 +34,9 @@ export function registerHostRpc(ctx: HostRpcContext, channel: string, handler: H
       }, false)
       return
     }
-    sendHostRpcResponse(res, rpcId, await handler(endpoint, record.payload, signal), false)
+    const result = await handler(endpoint, record.payload, signal)
+    signal.throwIfAborted()
+    sendHostRpcResponse(res, rpcId, result, false)
   }, {
     maxBodyBytes: MAX_BODY_BYTES,
     isEndpoint,

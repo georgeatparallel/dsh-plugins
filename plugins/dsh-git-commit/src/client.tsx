@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  MODEL_CATALOG_INJECT, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
+  modelCatalogInject, type ModelCatalogClient, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
 } from '@klarkxy/dsh-model-route'
 import { ModelCatalogStatus, ModelMenu, modelMenuCss, useModelCatalog } from '@klarkxy/dsh-model-route/ui'
 import { renderModelPicker, useModelMenuAnchor, type RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
@@ -18,7 +18,7 @@ import {
 } from './contracts.ts'
 
 export const name = 'dsh-git-commit-client'
-export const inject = ['slots', 'connection', ...MODEL_CATALOG_INJECT, 'locale'] as const
+export const inject = modelCatalogInject('slots', 'connection', 'locale')
 
 const NS = 'dsh-git-commit.action'
 
@@ -512,7 +512,7 @@ declare module '@deepseek-ai/cordis' {
 
 type Client = Context & {
   connection: ConnectionLike
-  remote?: { session?: { modelCatalog?: () => Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
   slots: {
     inject(key: string, callback: () => unknown): () => void
     register(spec: { name: string; id: string; order: number; locale: string; inject: () => unknown } | { name: string; id: string; order: number; label: () => string }, render: unknown): () => void

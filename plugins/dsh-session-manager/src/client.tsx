@@ -26,7 +26,7 @@ import { installClientPluginLogger } from '@klarkxy/dsh-plugin-kit/client-logger
 import { registerSessionSettingsItem } from '@klarkxy/dsh-plugin-kit/client-utils'
 import { registerAuxiliaryModelSettings } from '@klarkxy/dsh-plugin-kit/auxiliary-model-client'
 import { createModelSettingsSubscriber, mountModelSettingsChanges } from '@klarkxy/dsh-plugin-kit/model-settings-client'
-import { MODEL_CATALOG_INJECT, readModelCatalog } from '@klarkxy/dsh-model-route'
+import { modelCatalogInject, type ModelCatalogClient, readModelCatalog } from '@klarkxy/dsh-model-route'
 import type { RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
 import { ContinueGhost, WelcomeBackCard, type WelcomeBackTurn } from './presence-panel.tsx'
 import {
@@ -45,7 +45,7 @@ import { bindRetryHost, retryCommitAndOpen } from './retry-host.ts'
 import { uiText } from './ui-copy.ts'
 
 export const name = 'dsh-session-manager-client'
-export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'connection', 'workspaces', 'layout', 'conversation', ...MODEL_CATALOG_INJECT] as const
+export const inject = modelCatalogInject('slots', 'locale', 'sessions', 'uiWorkspace', 'connection', 'workspaces', 'layout', 'conversation')
 
 interface LocaleService {
   getSnapshot(): { active: string }
@@ -68,7 +68,7 @@ type Client = Context & {
   locale?: LocaleService
   sessions?: Parameters<typeof bindHost>[0]['sessions']
   uiWorkspace?: Parameters<typeof bindHost>[0]['uiWorkspace']
-  remote?: { session?: { modelCatalog?: () => Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
   connection?: {
     generation?: { subscribe(listener: () => void): () => void }
     rpc?: { call(channel: string, endpoint: string, payload: unknown, signal?: AbortSignal): Promise<unknown> }

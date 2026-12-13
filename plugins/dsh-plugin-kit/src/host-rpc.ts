@@ -2,8 +2,19 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { RpcResult } from './contracts.ts'
 import { nextPluginOperationId, withPluginLogContext, type PluginLogger } from './logger.ts'
 
+/** The authenticated peer supplied by the host router, never client input. */
+interface HostRpcPeer {
+  readonly principal: { readonly kind: string }
+  readonly signal: AbortSignal
+}
+
 export interface HostRpcContext {
-  webServer: { register(route: { kind: 'prefix'; path: string; handler(req: IncomingMessage, res: ServerResponse): void | Promise<void> }): () => void }
+  webServer: { register(route: {
+    kind: 'prefix'
+    path: string
+    auth: 'required'
+    handler(req: IncomingMessage, res: ServerResponse, peer?: HostRpcPeer): void | Promise<void>
+  }): () => void }
   connection: { requestRejection?: (request: IncomingMessage) => number | undefined }
 }
 
@@ -45,22 +56,31 @@ export function registerHostRpcTransport(
   if (!Number.isSafeInteger(bodyLimit) || bodyLimit <= 0) throw new Error('Invalid RPC body limit')
   const isEndpoint = options.isEndpoint ?? isHostRpcEndpoint
   const log = options.logger
-  return ctx.webServer.register({ kind: 'prefix', path: channel, handler: async (req, res) => {
+  return ctx.webServer.register({ kind: 'prefix', path: channel, auth: 'required', handler: async (req, res, peer) => {
     const reject = (status: number, error?: unknown, override?: string) => {
       if (res.destroyed) return
       if (status === 413) res.writeHead(status, { connection: 'close' })
+      else if (status === 401 || status === 403 || status === 503) res.writeHead(status, { 'cache-control': 'no-store' })
       else res.writeHead(status)
       res.end(override ?? options.errorBody?.(status, error) ?? (status === 500 ? 'rpc request failed' : ''))
     }
     let endpoint = ''
+    const controller = new AbortController()
     try {
-      // Host admission always runs before plugin-specific checks or body reads.
-      if (typeof ctx.connection.requestRejection !== 'function') {
+      // RC 0.3 admits the request before routing; only the admitted owner
+      // can use these private settings/actions. rc.5's requestRejection used
+      // its own Host/Origin and credential checks, with owner-only credentials.
+      let rejection: number | undefined
+      if (peer !== undefined) {
+        if (peer.signal.aborted) rejection = 401
+        else if (peer.principal.kind !== 'owner') rejection = 403
+      } else if (typeof ctx.connection?.requestRejection === 'function') {
+        rejection = ctx.connection.requestRejection(req)
+      } else {
         log?.error('rpc.admission.unavailable', 'Host RPC admission policy is unavailable.', undefined, { channel, status: 503 })
         reject(503)
         return
       }
-      const rejection = ctx.connection.requestRejection(req)
       if (rejection !== undefined) {
         log?.warn('rpc.admission.rejected', 'Host RPC request rejected by connection policy.', undefined, { channel, status: rejection })
         reject(rejection)
@@ -85,11 +105,16 @@ export function registerHostRpcTransport(
         return
       }
 
-      const controller = new AbortController()
+      if (res.destroyed) {
+        controller.abort()
+        return
+      }
+      const signal = peer === undefined ? controller.signal : AbortSignal.any([controller.signal, peer.signal])
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       const chunks: Buffer[] = []
       let size = 0
       for await (const chunk of req) {
+        signal.throwIfAborted()
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
         size += buffer.length
         if (size > bodyLimit) {
@@ -98,6 +123,7 @@ export function registerHostRpcTransport(
         }
         chunks.push(buffer)
       }
+      signal.throwIfAborted()
       let body: unknown
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || (options.emptyBodyAsNull ? 'null' : '')) }
       catch {
@@ -108,12 +134,17 @@ export function registerHostRpcTransport(
       if (log) {
         await withPluginLogContext(
           { rpcChannel: channel, rpcEndpoint: endpoint, operationId: nextPluginOperationId('rpc') },
-          () => dispatch(endpoint, body, controller.signal, res),
+          () => dispatch(endpoint, body, signal, res),
         )
       } else {
-        await dispatch(endpoint, body, controller.signal, res)
+        await dispatch(endpoint, body, signal, res)
       }
     } catch (error) {
+      if (peer?.signal.aborted) {
+        if (!res.headersSent) reject(401)
+        return
+      }
+      if (controller.signal.aborted) return
       log?.error('rpc.dispatch.failed', 'Unhandled host RPC handler error.', error, { channel, endpoint: endpoint || null, status: 500 })
       reject(500, error)
     }
@@ -127,7 +158,7 @@ export function sendHostRpcResponse(response: ServerResponse, rpcId: string, res
   response.end(JSON.stringify({ type: 'server-response', rpcId, result }))
 }
 
-/** Safe host RPC registration. Missing requestRejection fails closed. */
+/** Safe host RPC registration. A request without either host admission path fails closed. */
 export function registerHostRpc<R extends RpcResult = RpcResult>(
   ctx: HostRpcContext,
   channel: string,
@@ -148,6 +179,7 @@ export function registerHostRpc<R extends RpcResult = RpcResult>(
     }
     const started = Date.now()
     const raw = await call(endpoint, request.payload, signal)
+    signal.throwIfAborted()
     const durationMs = Date.now() - started
     if (raw.ok) {
       log?.debug('rpc.call.completed', 'Host RPC call succeeded.', { channel, endpoint, durationMs })

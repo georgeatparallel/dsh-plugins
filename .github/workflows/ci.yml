@@ -12,9 +12,25 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          # The Node that DSH Desktop ships, from resources/runtime/versions.json.
-          node-version: 24.21.0
+          # Minimum supported 24.x patch for DSH 0.3.0-rc.1; also runs the rc.5 baseline.
+          node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm site:market:check
+
+  shared-rc1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Install isolated RC1 host
+        run: >-
+          npm install --prefix "$RUNNER_TEMP/dsh-rc1"
+          --save=false --package-lock=false --ignore-scripts --no-audit --no-fund
+          @deepseek-ai/cordis@4.2.0
+          @deepseek-ai/dsh-client-connection@0.3.0-rc.1
+          @deepseek-ai/dsh-host-webserver@0.3.0-rc.1
+      - run: node scripts/dsh-rc1-shared-smoke.mjs "$RUNNER_TEMP/dsh-rc1"

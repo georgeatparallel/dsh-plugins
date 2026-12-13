@@ -8,7 +8,7 @@ import { modelSettingsChangesIdentity } from '@klarkxy/dsh-plugin-kit/contracts'
 import { createModelSettingsSubscriber, mountModelSettingsChanges } from '@klarkxy/dsh-plugin-kit/model-settings-client'
 import { registerAuxiliaryModelSettings } from '@klarkxy/dsh-plugin-kit/auxiliary-model-client'
 import {
-  MODEL_CATALOG_INJECT, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
+  modelCatalogInject, type ModelCatalogClient, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices,
 } from '@klarkxy/dsh-model-route'
 import { ModelCatalogStatus, ModelMenu, modelMenuCss, useModelCatalog } from '@klarkxy/dsh-model-route/ui'
 import { renderModelPicker, useModelMenuAnchor, type RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
@@ -21,14 +21,14 @@ import {
 import { applyMarkerFromStatus, createTitleClientMarker, disposeTitleClientMarker } from './marker.ts'
 
 export const name = 'dsh-current-title-client'
-export const inject = ['slots', 'connection', ...MODEL_CATALOG_INJECT, 'sessions', 'locale', 'uiWorkspace', 'uiSession'] as const
+export const inject = modelCatalogInject('slots', 'connection', 'sessions', 'locale', 'uiWorkspace', 'uiSession')
 export { createTitleClientMarker, disposeTitleClientMarker, applyMarkerFromStatus }
 
 type Client = NativeSurfaceClient & {
   connection: NonNullable<NativeSurfaceClient['connection']> & {
     rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<unknown> }
   }
-  remote?: { session?: { modelCatalog?: () => Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
 }
 
 export function TitleSettings(props: {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Input, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconShieldOutlineRegular, Menu,
   PermissionIconFullAccessRegular, PermissionIconReadOnlyRegular, PermissionIconWorkspaceWriteRegular, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives';
-import { MODEL_CATALOG_INJECT, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices } from '@klarkxy/dsh-model-route';
+import { modelCatalogInject, readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices } from '@klarkxy/dsh-model-route';
 import { ModelCatalogStatus, ModelMenu, modelMenuCss, useModelCatalog } from '@klarkxy/dsh-model-route/ui';
 import { officialUiCss } from '@klarkxy/dsh-plugin-kit/official-ui';
 import { createClientPluginLogger } from '@klarkxy/dsh-plugin-kit/client-logger';
@@ -11,7 +11,7 @@ import { createModelSettingsSubscriber, mountModelSettingsChanges } from '@klark
 
 const h = React.createElement;
 export const name = 'dsh-safe-auto-client';
-export const inject = ['slots', 'connection', ...MODEL_CATALOG_INJECT, 'locale'];
+export const inject = modelCatalogInject('slots', 'connection', 'locale');
 export const CHANNEL = '/dsh-safe-auto';
 export const BUNDLE = '@klarkxy/dsh-safe-auto';
 

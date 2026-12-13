@@ -48,7 +48,7 @@ function titleStatus(sessionId: string, title: string): TitleStatus {
 
 describe('current title UI', () => {
   it('declares its inject list, localized copy and refresh gating', () => {
-    expect(inject).toEqual(['slots', 'connection', 'remote', 'remote.session', 'sessions', 'locale', 'uiWorkspace', 'uiSession'])
+    expect(inject).toEqual(['slots', 'connection', 'sessions', 'locale', 'uiWorkspace', 'uiSession', 'remote'])
     expect(titleCopy.zh.regenerate).toBe('重新生成')
     expect(titleCopy.en.regenerate).toBe('Regenerate')
     expect(titleCopy.zh.label).toBe('自动标题')

@@ -22,7 +22,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Button, IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
-  readModelCatalog, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices, type ModelRoute,
+  readModelCatalog, type ModelCatalogClient, modelMenuEffortLabel, modelMenuEffortOptions, parseModelMenuChoices, type ModelRoute,
 } from '@klarkxy/dsh-model-route'
 import { ModelCatalogStatus, ModelMenu, modelMenuCss, useModelCatalog } from '@klarkxy/dsh-model-route/ui'
 import { officialUiCss } from './official-ui.ts'
@@ -102,7 +102,7 @@ export interface AuxiliaryModelClient {
     rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<unknown> }
     generation?: { subscribe(listener: () => void): () => void }
   }
-  remote?: { session?: { modelCatalog?: () => Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
   locale?: { getSnapshot(): { active: string }; subscribe(listener: () => void): () => void }
 }
 

@@ -5,14 +5,14 @@ import { installClientPluginLogger } from '@klarkxy/dsh-plugin-kit/client-logger
 import { modelSettingsChangesIdentity } from '@klarkxy/dsh-plugin-kit/contracts'
 import { IconModelNetworkSettings, registerSettingsSectionIcon } from '@klarkxy/dsh-plugin-kit/client-utils'
 import { createModelSettingsSubscriber, mountModelSettingsChanges, type ModelSettingsSubscriberContext } from '@klarkxy/dsh-plugin-kit/model-settings-client'
-import { MODEL_CATALOG_INJECT, readModelCatalog } from '@klarkxy/dsh-model-route'
+import { modelCatalogInject, readModelCatalog, type ModelCatalogClient } from '@klarkxy/dsh-model-route'
 import { modelMenuCss } from '@klarkxy/dsh-model-route/ui'
 import type { RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
 import { CAST_WATCH_NAMESPACES, CastPage, type CastApi } from './client-cast.tsx'
 import { SubagentCatalogAction, SubagentHeaderLineage, type SubagentAddress, type LocaleLike } from './client-subagent-catalog.tsx'
 
 export const name = 'dsh-subagent-models-client'
-export const inject = ['slots', 'connection', ...MODEL_CATALOG_INJECT, 'locale', 'sessions', 'uiWorkspace', 'sidebarRight']
+export const inject = modelCatalogInject('slots', 'connection', 'locale', 'sessions', 'uiWorkspace', 'sidebarRight')
 export const CHANNEL = '/dsh-model-hub'
 export const BUNDLE = '@klarkxy/dsh-model-hub'
 
@@ -40,7 +40,7 @@ interface HubClientContext {
     register(options: unknown, component: unknown): unknown
   }
   connection: { rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<{ ok: boolean; value?: unknown; error?: { message?: string } }> } }
-  remote: { session: { modelCatalog(): Promise<unknown> } }
+  remote?: ModelCatalogClient['remote']
   effect(callback: () => () => void | Promise<void>): unknown
   locale: Locale
   sessions: { refreshProjections(sessionId: string): Promise<void> }
