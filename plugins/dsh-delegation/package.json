@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-delegation",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "description": "Delegation Mode: a per-session switch where the main agent plans, delegates, and reviews while subagents carry out the work.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -153,6 +153,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "0e64028061e361b582fbb6ebf42fc3a0c5c49a5c554d2db1c355b8229142c17a"
+    "contentHash": "290a0186388d2824c785fee7d07c149457ef02f745e2f326efe39e29a46ac302"
   }
 }
