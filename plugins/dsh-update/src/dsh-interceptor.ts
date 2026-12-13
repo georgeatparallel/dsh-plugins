@@ -43,13 +43,9 @@ export function isElementBypassed(element: Element): boolean {
  * Trigger the native click handler on an intercepted element once, bypassing our capture-phase interceptor.
  */
 export function triggerNativeControlOnce(
-  capturedElement: HTMLElement | null | undefined,
-  fallbackLookup?: () => HTMLElement | null,
+  target: HTMLElement | null | undefined,
 ): boolean {
-  const target = (capturedElement && capturedElement.isConnected ? capturedElement : null)
-    ?? fallbackLookup?.()
-    ?? null
-  if (!target) return false
+  if (!target?.isConnected) return false
   bypassedElements.add(target)
   try {
     target.click()
@@ -62,12 +58,20 @@ export function triggerNativeControlOnce(
 /**
  * Locate the live `[↓ 新版本]` button in the current document if React re-rendered it while the modal was open.
  */
-export function findLiveDesktopNewVersionButton(doc: Document | undefined = globalThis.document): HTMLElement | null {
+export function findLiveDesktopNewVersionButton(
+  doc: Document | undefined = globalThis.document,
+  captured?: HTMLElement | null,
+): HTMLElement | null {
   if (!doc) return null
+  const usable = (element: HTMLElement): boolean => element.isConnected
+    && !element.matches(':disabled')
+    && matchInterceptableTrigger(element, doc)?.kind === 'dsh-new-version'
+    && !element.closest('[hidden], [inert]')
+    && element.checkVisibility?.({ visibilityProperty: true }) !== false
+  if (captured && usable(captured)) return captured
   const candidates = doc.querySelectorAll<HTMLElement>('button, [role="button"]')
   for (const el of candidates) {
-    const match = matchInterceptableTrigger(el, doc)
-    if (match?.kind === 'dsh-new-version') return el
+    if (usable(el)) return el
   }
   return null
 }

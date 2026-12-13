@@ -58,6 +58,65 @@ describe('shell update bridge compatibility', () => {
 })
 
 describe('dsh-update client button interception & confirmation flow', () => {
+  it.each([true, false])('requires a live Desktop control while preserving CLI confirmation (desktop: %s)', async desktop => {
+    const nativeOpen = vi.fn()
+    if (desktop) vi.stubGlobal('dshDesktop', {
+      updates: { open: nativeOpen, status: async () => ({ phase: 'available', version: '0.3.0-rc.1' }) },
+    })
+    const call = vi.fn(async () => ({ ok: true, value: {
+      currentVersion: '0.2.2-rc.5', targetVersion: '0.3.0-rc.1', hasUpdate: true, isDesktopHost: false, releases: [],
+    } }))
+    const client: ClientHostContext = {
+      connection: { rpc: { call } },
+      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+      slots: { inject: () => () => {}, register: () => () => {} },
+    }
+    const controller = createUpdateClientController(client)
+    const container = document.createElement('div')
+    const nativeButton = document.createElement('button')
+    const nativeClick = vi.fn()
+    nativeButton.textContent = 'New version'
+    nativeButton.addEventListener('click', nativeClick)
+    document.body.append(container)
+    const root = createRoot(container)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    try {
+      await act(async () => {
+        controller.openDshModal()
+        root.render(createElement(DshUpdateOverlay, { client, controller }))
+      })
+      const confirm = document.querySelector<HTMLButtonElement>('[data-testid="dsh-upd-confirm-button"]')!
+      expect(confirm.disabled).toBe(desktop)
+      if (!desktop) {
+        expect(confirm.textContent).toContain('Update CLI Now')
+        return
+      }
+      await act(async () => confirm.click())
+      await act(async () => controller.confirmDshUpdate('en'))
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(nativeOpen).not.toHaveBeenCalled()
+
+      await act(async () => { document.body.append(nativeButton) })
+      expect(confirm.disabled).toBe(false)
+      await act(async () => { nativeButton.setAttribute('aria-disabled', 'true') })
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { nativeButton.removeAttribute('aria-disabled') })
+      expect(confirm.disabled).toBe(false)
+      await act(async () => { nativeButton.remove() })
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { document.body.append(nativeButton) })
+      await act(async () => confirm.click())
+      expect(nativeClick).toHaveBeenCalledOnce()
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(nativeOpen).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+      nativeButton.remove()
+      container.remove()
+    }
+  })
+
   it('keeps an intercepted Desktop preview read-only when rechecking without a bridge or known target', async () => {
     const call = vi.fn(async () => ({ ok: true, value: { releases: [] } }))
     const client: ClientHostContext = {

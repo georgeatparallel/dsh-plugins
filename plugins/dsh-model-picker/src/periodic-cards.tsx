@@ -70,6 +70,18 @@ export interface PeriodicCopy {
   readonly hint: string
 }
 
+function hasNextPaneTabStop(panel: HTMLElement, focused: Node, backwards: boolean): boolean {
+  const candidates = panel.querySelectorAll<HTMLElement>('button, input, [tabindex]')
+  const direction = backwards ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
+  return [...candidates].some(candidate =>
+    (focused.compareDocumentPosition(candidate) & direction) !== 0
+    && candidate.tabIndex >= 0
+    && !candidate.matches(':disabled, input[type="hidden"]')
+    && !candidate.closest('[hidden], [inert]')
+    && candidate.checkVisibility?.({ visibilityProperty: true }) !== false,
+  )
+}
+
 /**
  * A symbol single-click may still become a double-click rename, so the pick
  * waits out this window; the rename cancels it. Exported for tests to shrink.
@@ -521,7 +533,12 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
           data-placement={panelPos?.placement}
           onClick={() => { if (openMenuKey !== null) setOpenMenuKey(null) }}
           onKeyDown={inline ? event => {
-            if (!panelRef.current?.contains(event.target as Node) || event.defaultPrevented || event.nativeEvent.isComposing) return
+            const target = event.target as Node
+            if (!event.currentTarget.contains(target) || event.defaultPrevented || event.nativeEvent.isComposing) return
+            if (event.key === 'Tab') {
+              if (hasNextPaneTabStop(event.currentTarget, target, event.shiftKey)) event.stopPropagation()
+              return
+            }
             if (event.key === 'Escape') {
               if (!dismissCardState()) return
               event.preventDefault()

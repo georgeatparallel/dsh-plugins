@@ -1430,6 +1430,48 @@ describe('native model pane compatibility', () => {
     }
   })
 
+  it('lets the browser tab between available pane controls and gives boundary tabs to the host', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document, KeyboardEvent } = env.dom.window
+    const { directory } = makeDirectory({ groups: periodicGroups })
+    const hostTab = vi.fn()
+    const props = { directory: directory as never, select: vi.fn(), available: true,
+      load: vi.fn(), t: pickerCopy('en'), reportFailure: vi.fn() }
+    const render = (locked: boolean) => act(() => root.render(<div onKeyDown={event => {
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        hostTab(event.shiftKey)
+      }
+    }}>
+      <NativeModelCardsPane {...props} locked={locked} />
+    </div>))
+    const tab = (control: Element, shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+      control.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    try {
+      await render(false)
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector('input[type="search"]')!
+      const width = panel.querySelector('input[type="range"]')!
+      const last = [...panel.querySelectorAll('.dsh-model-picker-effortCell')].at(-1)!
+      expect(tab(filter)).toBe(false)
+      expect(tab(width, true)).toBe(false)
+      expect(hostTab).not.toHaveBeenCalled()
+      expect(tab(filter, true)).toBe(true)
+      expect(tab(last)).toBe(true)
+      expect(hostTab.mock.calls).toEqual([[true], [false]])
+
+      await render(true)
+      expect(tab(filter)).toBe(true)
+      expect(hostTab).toHaveBeenLastCalledWith(false)
+    } finally {
+      await env.done(root)
+    }
+  })
+
   it('shows native directory status and retries, but skips redundant and unroutable card selections', async () => {
     const env = jsdomEnv()
     const root = mount(env.dom)
