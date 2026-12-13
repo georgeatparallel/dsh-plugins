@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-model-hub",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "description": "Subagents: configure models and reasoning effort, review each subagent's last-used model, and use per-session delegation mode.",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -115,6 +115,6 @@
   },
   "homepage": "https://klarkxy.github.io/dsh-plugins/plugins/model-hub/",
   "dshRelease": {
-    "contentHash": "94c22812d92ff8a869a8abbb74f5e896edb163eb8b3f630bd390e1226337e5fc"
+    "contentHash": "c9eaec1f1813b421b3089d2770bb030c99d6c2ffef3ce0c30dbfd75ee06388f8"
   }
 }

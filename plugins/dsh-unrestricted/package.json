@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-unrestricted",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "description": "Unrestricted: a session preset that removes the limits on what the model answers and delivers complete results, only in sessions that pick it. May get your account banned.",
   "icon": "./icon.svg",
   "homepage": "https://klarkxy.github.io/dsh-plugins/plugins/unrestricted/",
@@ -128,6 +128,6 @@
     "@klarkxy/dsh-plugin-kit": "workspace:*"
   },
   "dshRelease": {
-    "contentHash": "6b9e3ea09930f8feee059c7cbab7ba30fd2fc1cff32541483e973a3dc8663383"
+    "contentHash": "37fbc63d6d99a4b317778f7cff881807eaa12395b654543cf6c6f2f2f8ce2774"
   }
 }

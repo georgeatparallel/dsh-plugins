@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-safe-auto",
-  "version": "0.5.14",
+  "version": "0.5.15",
   "description": "Safe Auto: a reviewer model answers approval requests one call at a time; includes review history with full audit trails.",
   "icon": "./icon.svg",
   "type": "module",
@@ -98,6 +98,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "fe15bf5d1290fd23893bd7052f4aecf4596ae2c9320614b63da8d86f9483afc0"
+    "contentHash": "9040c7509d9617daf360836312aa0b0399dd2da7a63fa1dd2222e01ef5f9d21f"
   }
 }

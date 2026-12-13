@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-session-manager",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "description": "Search and read DeepSeek Harness sessions across working directories, use temporary workspaces, continue with one tap or automatically when a reply stops early, recap on return with context-compaction hints, and optionally let the agent fork the current session or message other sessions.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -155,6 +155,6 @@
   },
   "homepage": "https://klarkxy.github.io/dsh-plugins/plugins/session-manager/",
   "dshRelease": {
-    "contentHash": "4bd08b29d0456106e4771a6244006cf8c9ac5c4fb89295c2465d10e0a6456dca"
+    "contentHash": "028faee77fa095b66be19ff67665dbd8337562076a1b0c9e8bc5b97ea1a32f09"
   }
 }
