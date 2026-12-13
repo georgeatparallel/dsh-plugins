@@ -88,7 +88,17 @@ export class PiAiAdapterBridge {
     if (native) {
       try {
         this.nativeProviders = native
-        this.reconcileNative(this.currentProfiles)
+        const foreign = this.foreignProviderIds()
+        const replayed = { ...this.currentProfiles }
+        for (const [id, profile] of Object.entries(this.currentProfiles)) {
+          try {
+            this.registerNative(native, foreign, id, profile)
+          } catch (error) {
+            delete replayed[id]
+            scopeCtx.logger?.warn?.('dsh-newapi', 'failed to replay provider route', id, error)
+          }
+        }
+        this.currentProfiles = replayed
       } catch (error) {
         detach()
         throw error
@@ -185,10 +195,7 @@ export class PiAiAdapterBridge {
       for (const [id, profile] of Object.entries(next)) {
         const current = this.nativeHandles.get(id)
         if (!current) {
-          if (foreign.has(id)) throw new Error('A New API provider route is already owned by another provider')
-          const handle = registry.register(id, profile)
-          this.nativeHandles.set(id, handle)
-          this.registeredRouteIds.add(id)
+          this.registerNative(registry, foreign, id, profile)
           created.push(id)
         } else if (canonicalJson(profile) !== canonicalJson(this.currentProfiles[id])) {
           current.replace(profile)
@@ -208,6 +215,13 @@ export class PiAiAdapterBridge {
     for (const id of this.nativeHandles.keys()) {
       if (!Object.hasOwn(next, id)) this.removeNative(id)
     }
+  }
+
+  private registerNative(registry: NativeProviders, foreign: Set<string>, id: string, profile: PiAiProviderProfile): void {
+    if (foreign.has(id)) throw new Error('A New API provider route is already owned by another provider')
+    const handle = registry.register(id, profile)
+    this.nativeHandles.set(id, handle)
+    this.registeredRouteIds.add(id)
   }
 
   private removeNative(id: string): void {

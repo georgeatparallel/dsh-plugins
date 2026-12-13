@@ -286,6 +286,32 @@ describe('pi-ai scoped provider registration (RC1)', () => {
     expect(bridge.registeredProfiles()).toEqual({ [own]: profile })
   })
 
+  it('skips a colliding staged route without detaching or rolling back other routes', () => {
+    const h = harness()
+    const bridge = new PiAiAdapterBridge()
+    const warn = vi.fn()
+    const fresh = 'newapi-fresh'
+    bridge.apply(set(own, profile))
+    bridge.apply(set(other, profile))
+    bridge.apply(set(fresh, profile))
+
+    const detach = bridge.attach({ ...h.scope, logger: { warn } } as never, h.llm)
+
+    expect(bridge.available).toBe(true)
+    expect(bridge.registeredProfiles()).toEqual({ [own]: profile, [fresh]: profile })
+    expect(h.register.mock.calls.map(([id]) => id)).toEqual([own, fresh])
+    expect(h.active.get(other)?.displayName).toBe('Outside')
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'dsh-newapi', 'failed to replay provider route', other, expect.any(Error),
+    )
+    expect(bridge.apply(set(other, undefined))).toEqual({ available: true, changed: false, ops: 0 })
+    const renamed = { ...profile, displayName: 'New name' }
+    expect(bridge.apply(set(own, renamed))).toEqual({ available: true, changed: true, ops: 1 })
+    expect(h.active.get(own)).toEqual(renamed)
+    detach()
+    expect([...h.active.keys()]).toEqual([other])
+  })
+
   it('does not let an obsolete disposer detach a newer fiber using the same LLM service', () => {
     const h = harness()
     const bridge = new PiAiAdapterBridge()
