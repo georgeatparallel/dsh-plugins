@@ -1,8 +1,9 @@
 import { createServer, request as httpRequest, type Server } from 'node:http'
 import { once } from 'node:events'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { isHostRpcEndpoint, registerHostRpc, type HostRpcContext } from './host-rpc.ts'
 import type { RpcResult } from './contracts.ts'
+import { RotatingPluginLogger } from './logger.ts'
 
 const servers: Server[] = []
 afterEach(async () => {
@@ -95,6 +96,51 @@ it('cancels dispatch and withholds its response when an admitted peer is revoked
   expect(await response.text()).not.toContain('not sent')
   expect(spy.calls).toBe(1)
   expect(dispatchAborted).toBe(true)
+})
+
+it.each(['before routing', 'during dispatch'])('does not report client disconnect %s as a dispatch failure', async phase => {
+  const logger = new RotatingPluginLogger('dsh-plugin-kit')
+  const logError = vi.spyOn(logger, 'error').mockReturnValue(false)
+  const handled = Promise.withResolvers<void>()
+  let route!: Route
+  let disconnect: () => void
+  const dispatch = vi.fn(async (signal: AbortSignal): Promise<RpcResult> => {
+    if (phase === 'during dispatch') {
+      const aborted = once(signal, 'abort')
+      disconnect()
+      await aborted
+    }
+    return { ok: true, value: 'not sent' }
+  })
+  registerHostRpc({
+    connection: {},
+    webServer: { register: row => { route = row; return () => {} } },
+  }, '/dsh-plugin-kit', (_endpoint, _payload, signal) => dispatch(signal), { logger })
+  const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal }
+  const server = createServer((req, res) => {
+    const handle = async () => { await route.handler(req, res, peer) }
+    if (phase === 'before routing') {
+      res.once('close', () => { void handle().then(handled.resolve, handled.reject) })
+      disconnect()
+    } else {
+      void handle().then(handled.resolve, handled.reject)
+    }
+  })
+  servers.push(server)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('No server address')
+  const client = httpRequest(`http://127.0.0.1:${address.port}/dsh-plugin-kit/status`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+  })
+  disconnect = () => { client.destroy() }
+  client.on('error', () => {})
+  client.end(JSON.stringify({ type: 'client-request', rpcId: 'test', method: 'status', payload: {} }))
+
+  await handled.promise
+  expect(dispatch).toHaveBeenCalledTimes(phase === 'during dispatch' ? 1 : 0)
+  expect(logError).not.toHaveBeenCalled()
 })
 
 it('uses the existing client-request envelope and disables caching', async () => {

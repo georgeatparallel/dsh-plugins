@@ -65,6 +65,7 @@ export function registerHostRpcTransport(
       res.end(override ?? options.errorBody?.(status, error) ?? (status === 500 ? 'rpc request failed' : ''))
     }
     let endpoint = ''
+    const controller = new AbortController()
     try {
       // RC 0.3 admits the request before routing; only the admitted owner
       // can use these private settings/actions. rc.5's requestRejection used
@@ -104,9 +105,12 @@ export function registerHostRpcTransport(
         return
       }
 
-      const controller = new AbortController()
+      if (res.destroyed) {
+        controller.abort()
+        return
+      }
       const signal = peer === undefined ? controller.signal : AbortSignal.any([controller.signal, peer.signal])
-      res.on('close', () => { if (!res.writableEnded) controller.abort() })
+      res.once('close', () => { if (!res.writableEnded) controller.abort() })
       const chunks: Buffer[] = []
       let size = 0
       for await (const chunk of req) {
@@ -140,6 +144,7 @@ export function registerHostRpcTransport(
         if (!res.headersSent) reject(401)
         return
       }
+      if (controller.signal.aborted) return
       log?.error('rpc.dispatch.failed', 'Unhandled host RPC handler error.', error, { channel, endpoint: endpoint || null, status: 500 })
       reject(500, error)
     }
