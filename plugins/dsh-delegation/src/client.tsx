@@ -21,6 +21,7 @@ const zh = {
   locked: '请在会话开始前选择委派模式',
   incapable: '当前预设缺少子代理工具，需切换到带子代理工具的预设',
   ptcUnverified: '可选择委派模式；是否能调用子代理取决于当前会话的程序工具与权限',
+  ptcEnabled: '委派模式已开启；是否能调用子代理取决于当前会话的程序工具与权限',
   stale: '状态已在别处更改，已刷新',
   failed: '切换失败',
 }
@@ -33,6 +34,7 @@ const en: Record<keyof typeof zh, string> = {
   locked: 'Choose Delegation Mode before the session starts',
   incapable: 'Delegation Mode unavailable: this preset has no subagent tools',
   ptcUnverified: 'You can opt in. Subagent availability depends on this session’s program tools and permissions.',
+  ptcEnabled: 'Delegation Mode is on. Subagent availability depends on this session’s program tools and permissions.',
   stale: 'State changed elsewhere; refreshed',
   failed: 'Could not toggle Delegation Mode',
 }
@@ -163,7 +165,7 @@ export function DelegationAction({ sessionId, call, subscribeGeneration, useSess
   const enabled = status.enabled
   const locked = status.locked || sessionRunning || submitting
   const tooltip = status.capable === false ? t('incapable') : locked ? t('locked') : notice ? t(notice)
-    : status.ptcUnverified ? t('ptcUnverified') : enabled ? t('titleOn') : t('titleOff')
+    : status.ptcUnverified ? t(enabled ? 'ptcEnabled' : 'ptcUnverified') : enabled ? t('titleOn') : t('titleOff')
   return (
     <span className="dlg-root dlg-action">
       <Tooltip label={tooltip} side="bottom" gap={4}>

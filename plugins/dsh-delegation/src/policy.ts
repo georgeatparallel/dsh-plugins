@@ -55,9 +55,10 @@ function delegationPolicy(context: DelegationAssembleContext, lookups: Delegatio
     return root && lookups.record(root.id)?.enabled ? { role: 'executor' } : undefined
   }
   if (!lookups.record(session.id)?.enabled) return undefined
-  const visible = DELEGATION_TOOLS.filter(name => lookups.toolVisible(name, context.scope))
+  const scope = context.scope ?? context.agent
+  const visible = DELEGATION_TOOLS.filter(name => lookups.toolVisible(name, scope))
   if (visible.length) return { role: 'coordinator', tools: visible }
-  return lookups.ptcUnverified?.(context.scope) ? { role: 'ptc-coordinator' } : undefined
+  return lookups.ptcUnverified?.(scope) ? { role: 'ptc-coordinator' } : undefined
 }
 
 /** Static system guidance. No per-step counters or progress belong in this text. */

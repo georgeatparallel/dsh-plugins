@@ -35,7 +35,7 @@ Behavior details:
 
 ## Limitations
 
-- Only presets that expose subagent tools (such as Standard and PTC) support Delegation Mode; presets without subagent tools (such as Minimal and other complete-persona presets) keep the **Delegate** chip disabled.
+- Presets with subagent tools (such as Standard) support Delegation Mode. Sessions with a PTC program entry can also opt in when subagent tools cannot be verified; actual availability depends on the session’s program tools and permissions. Presets with neither (such as Minimal) disable the **Delegate** chip.
 - The plugin updates prompt guidance only; tool catalogs, approvals, and permissions remain unchanged, and delegation is guided rather than strictly enforced.
 - Delegation Mode locks once a session starts to keep its prompt cache stable; the added prompt section may reduce provider prompt-cache hits compared with sessions where it is off.
 

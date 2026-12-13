@@ -23,6 +23,7 @@ const zh: Record<string, string> = {
   titleOff: '开启委派模式',
   incapable: '委派模式不可用',
   ptcUnverified: '是否能调用子代理取决于当前会话的程序工具与权限',
+  ptcEnabled: '委派模式已开启；是否能调用子代理取决于当前会话的程序工具与权限',
   stale: '状态已在别处更改，已刷新',
   failed: '切换失败',
   locked: '只能在会话开始前选择委派模式',
@@ -149,6 +150,7 @@ describe('delegation new-session option', () => {
       await act(async () => button.click())
       expect(call).toHaveBeenCalledWith('session.update', { sessionId: 's1', enabled: true, expectedRevision: 0 })
       expect(button.getAttribute('aria-pressed')).toBe('true')
+      expect(dom.window.document.body.textContent).toContain(zh.ptcEnabled)
     })
   })
 

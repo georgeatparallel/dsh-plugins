@@ -44,6 +44,7 @@ function host() {
   const sessions = new Map<string, ReturnType<typeof top>>()
   const agents = new Map<string, ReturnType<typeof agent>>()
   const tools = new Map<string, Set<string>>()
+  const getTool = vi.fn((name: string, scope?: { id?: string }) => tools.get(scope?.id ?? '')?.has(name) ? {} : undefined)
   const section = vi.fn(() => () => {})
   const contextRegistration = vi.fn(() => () => {})
   const store = domain()
@@ -55,10 +56,10 @@ function host() {
   ctx.provide('storageDomain', { open: async () => store } as never)
   ctx.provide('sessions', { get: (id: string) => sessions.get(id) } as never)
   ctx.provide('agents', { get: (id: string) => agents.get(id) } as never)
-  ctx.provide('tools', { get: (name: string, scope?: { id?: string }) => tools.get(scope?.id ?? '')?.has(name) ? {} : undefined } as never)
+  ctx.provide('tools', { get: getTool, setRoot() {} } as never)
   ctx.provide('connection', {} as never)
   ctx.provide('webServer', { register: () => () => {} } as never)
-  return { ctx, sessions, agents, tools, section, contextRegistration, store, boundary }
+  return { ctx, sessions, agents, tools, getTool, section, contextRegistration, store, boundary }
 }
 
 const contexts: Context[] = []
@@ -98,6 +99,37 @@ describe('delegation apply wiring', () => {
     expect(contextRegistration).toHaveBeenCalledWith(expect.objectContaining({
       name: 'delegation:role', order: 122, required: true, interpolate: false,
     }))
+  })
+
+  it('keeps status, writes and prompts working as the scoped tool registry changes', async () => {
+    const { ctx, sessions, agents, getTool, options, contextRegistration } = await mount()
+    const session = top('s1')
+    const currentAgent = agent(session)
+    sessions.set(session.id, session)
+    agents.set(session.id, currentAgent)
+    const reminder = contextRegistration.mock.calls[0]?.[0] as { text: (context: unknown) => string }
+    const context = { agent: currentAgent }
+    getTool.mockImplementation(() => { throw Object.assign(new Error('no root'), { code: 'TOOL_REGISTRY_UNAVAILABLE' }) })
+
+    expect(await ctx.delegation.sessionStatus(session.id)).toMatchObject({ capable: null, enabled: false })
+    const saved = await ctx.delegation.updateSession(session.id, true, 0)
+    expect(saved).toMatchObject({ capable: null, enabled: true, revision: 1 })
+    expect(saved).not.toHaveProperty('ptcUnverified')
+    expect(options!.text(context)).toBe('')
+    expect(reminder.text(context)).toBe('')
+
+    getTool.mockImplementation((name, scope) => {
+      if (name === 'subagent') throw new Error('conflicting definitions')
+      return scope === currentAgent && name === 'subagent_fork' ? {} : undefined
+    })
+    expect(await ctx.delegation.sessionStatus(session.id)).toMatchObject({ capable: true })
+    expect(options!.text(context)).toContain('`subagent_fork`')
+    expect(reminder.text(context)).toContain('`subagent_fork`')
+
+    getTool.mockImplementation((name, scope) => scope === currentAgent && name === 'run_code' ? {} : undefined)
+    expect(options!.text(context)).toContain('program SDK')
+    expect(reminder.text(context)).toContain('program SDK')
+    expect(options!.text({ ...context, scope: {} })).toBe('')
   })
 
   it('gives a forked executor its own reminder and keeps disabled sessions empty', async () => {

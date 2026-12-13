@@ -60,11 +60,27 @@ export interface DelegationTools {
   readonly setRoot?: unknown
 }
 
+export function delegationToolVisibility(tools: DelegationTools | undefined, name: string, scope: unknown): boolean | null {
+  try {
+    return tools?.get(name, scope) !== undefined
+  } catch (error) {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'TOOL_REGISTRY_UNAVAILABLE'
+      ? null
+      : false
+  }
+}
+
 export function lookupDelegationTools(tools: DelegationTools | undefined, scope: object) {
-  const direct = DELEGATION_TOOLS.filter(name => tools?.get(name, scope) !== undefined)
-  const ptcUnverified = direct.length === 0 && typeof tools?.setRoot === 'function'
-    && Boolean(tools.get('run_code', scope))
-  return { direct, ptcUnverified }
+  let unready = false
+  const direct = DELEGATION_TOOLS.filter(name => {
+    const visible = delegationToolVisibility(tools, name, scope)
+    if (visible === null) unready = true
+    return visible === true
+  })
+  if (direct.length > 0) return { direct, ptcUnverified: false }
+  if (unready) return undefined
+  const ptcUnverified = typeof tools?.setRoot === 'function' && delegationToolVisibility(tools, 'run_code', scope)
+  return ptcUnverified === null ? undefined : { direct, ptcUnverified }
 }
 
 /**
