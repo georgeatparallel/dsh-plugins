@@ -28,6 +28,7 @@ import { SELECTION_INTERACTION_ID, SelectionPopover, admitsSelection, type Selec
 import { DeepViewFence, type DeepViewFenceProps } from './fence.tsx'
 import { DeepViewHtmlFence } from './html-fence.tsx'
 import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES } from './parser.ts'
+import { compileDeepUiLang } from './lang/index.ts'
 
 export const name = 'dsh-deep-view-client'
 export const inject = ['slots', 'connection', 'locale'] as const
@@ -61,7 +62,7 @@ function argField(args: ToolArgsView | undefined, key: string): unknown {
   const value = args.value(key)
   return value !== undefined ? value : args.text(key)
 }
-export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { presentation?: ViewPresentation; legacy?: LegacyViewSummary; title: unknown; view: unknown; viewReady: boolean; phase: string; isError: boolean } {
+export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { presentation?: ViewPresentation; legacy?: LegacyViewSummary; title: unknown; view: unknown; viewReady: boolean; phase: string; isError: boolean; invalid?: string } {
   const block = props.block
   const phase = props.phase ?? (block.kind === 'tool-result' ? 'result' : 'start')
   const isError = phase === 'result' && block.isError === true
@@ -101,7 +102,14 @@ export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { p
   const title = argField(args, 'title')
   const viewReady = phase !== 'preparing' || isArgsView(args) && args.complete('view')
   const view = viewReady ? argField(args, 'view') : undefined
-  return { title, view, viewReady, phase, isError }
+  if (typeof view !== 'string') return { title, view, viewReady, phase, isError }
+  // A Deep View Lang string compiles here the way the host's ask_view/show_view
+  // do; a blocking ask_view only returns once this card has been answered.
+  const compiled = compileDeepUiLang(view, true)
+  if (compiled.state !== 'complete') {
+    return { title, view, viewReady, phase, isError, invalid: compiled.state === 'invalid' ? compiled.error : 'Deep View Lang did not compile to a complete card' }
+  }
+  return { title: title === undefined || title === null ? compiled.shown.title : title, view: compiled.shown.view, viewReady, phase, isError }
 }
 type ViewStore = ReturnType<typeof createViewStateStore>
 type SharedViewProps = ToolViewProps & {
@@ -266,7 +274,7 @@ export function ToolCallView(props: SharedViewProps) {
     return <DvuiRoot><LegacyViewCard legacy={legacy} t={viewT(t)} /></DvuiRoot>
   }
   if (read.isError || !shown) {
-    if (read.phase !== 'result' && !read.isError) return <DvuiRoot className="dvui-tool-loading" role="status">{t('preparing')}</DvuiRoot>
+    if (read.phase !== 'result' && !read.isError && read.invalid === undefined) return <DvuiRoot className="dvui-tool-loading" role="status">{t('preparing')}</DvuiRoot>
     return <DvuiRoot className="dvui-tool-error" role="status">{t(read.isError ? 'error' : 'invalid')}</DvuiRoot>
   }
   const busy = status?.state === 'sending' || status?.state === 'filling'
@@ -454,7 +462,7 @@ export function ToolCallStatus(props: ToolViewProps & { store: ViewStore; call(e
     return <ToolCallView {...props} surface="inline" liveSnapshot={live?.originCallId === props.callId} />
   }
   return <DvuiRoot className="dvui-tool-loading" role="status">{t(read.isError ? 'error'
-    : read.phase === 'result' && !read.presentation ? 'invalid'
+    : (read.phase === 'result' && !read.presentation) || (read.phase === 'start' && read.invalid !== undefined) ? 'invalid'
     : read.phase === 'result' ? 'prepared' : 'preparing')}</DvuiRoot>
 }
 

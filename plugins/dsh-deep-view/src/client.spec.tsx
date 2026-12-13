@@ -50,6 +50,15 @@ describe('tool.call.toolview contract', () => {
     expect(readToolCall({ phase: 'preparing', block: { callId: 'c', args: { ...open, complete: () => false } } }).viewReady).toBe(false)
     expect(readToolCall({ phase: 'start', block: { callId: 'c', args: argsView({ title: 'Pick', view: interactiveView }) } }).view).toEqual(interactiveView)
   })
+  it('compiles a Deep View Lang view argument while the call is still running', () => {
+    const source = 'title = "Continue?"\nroot = Stack([q, Submit("Go")])\nq = Choice("Next step?", ["Continue", "Stop"], {id: "next"})'
+    const read = readToolCall({ phase: 'start', block: { callId: 'c', args: argsView({ view: source }) } })
+    expect(read.title).toBe('Continue?')
+    expect(read.view).toMatchObject({ type: 'stack' })
+    expect(read.invalid).toBeUndefined()
+    expect(readToolCall({ phase: 'start', block: { callId: 'c', args: argsView({ title: 'Own title', view: source }) } }).title).toBe('Own title')
+    expect(readToolCall({ phase: 'start', block: { callId: 'c', args: argsView({ view: 'root = Nope(' }) } }).invalid).toBeTypeOf('string')
+  })
   it('marks a settled show_widget result without a card and without text as failed', () => {
     expect(readWidgetCall({ phase: 'result', block: { callId: 'c', kind: 'tool-result', isError: true, error: { name: 'Error', code: 'boom' } } }))
       .toMatchObject({ shown: false, failed: true })

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ReplyView, ToolCallStatus, ToolCallView, ActivityDock, replyCards } from './client.tsx'
 import { createViewStateStore } from './client-state.ts'
 import type { ReplySnapshot, ReplyViewProps, ToolViewBlock } from './runtime.ts'
+import { compileDeepUiLang } from './lang/index.ts'
 
 const dom = new JSDOM('<div id="root"></div>', { url: 'https://local.test' })
 vi.stubGlobal('window', dom.window)
@@ -111,6 +112,44 @@ describe('cards in the final reply', () => {
     expect(call).toHaveBeenCalledWith('reply', { sessionId: 'session', viewId: 'one', action: 'pick', values: { selected: ['One'] } })
     expect(document.querySelector('.dvui-dock')).toBeNull()
     await act(async () => root.unmount())
+  })
+  it('renders a running ask_view written in Deep View Lang and lets the dock answer it', async () => {
+    const source = 'title = "Continue?"\nroot = Stack([q, Submit("Go")])\nq = Choice("Next step?", ["Continue", "Stop"], {id: "next"})'
+    const compiled = compileDeepUiLang(source, true)
+    if (compiled.state !== 'complete') throw new Error('fixture must compile')
+    const fields: Record<string, unknown> = { view: source }
+    const block: ToolViewBlock = { callId: 'ask', name: 'ask_view', args: {
+      has: key => key in fields, complete: key => key in fields,
+      text: key => typeof fields[key] === 'string' ? fields[key] as string : undefined,
+      value: () => undefined,
+    } }
+    const call = vi.fn(async (endpoint: string) => endpoint === 'pending'
+      ? { ok: true, value: { id: 'view-ask', sessionId: 'session', callId: 'ask', title: compiled.shown.title, view: compiled.shown.view, interactive: true, revision: 1, blocking: true } }
+      : { ok: true, value: { answered: true } })
+    const p = props([], call)
+    const root = createRoot(document.getElementById('root')!)
+    await act(async () => root.render(<main>
+      <ToolCallStatus sessionId="session" callId="ask" phase="start" block={block} t={p.t} store={p.store} call={call} useSession={p.useSession} />
+      <ActivityDock sessionId="session" callId="ask" phase="start" block={block} t={p.t} store={p.store} call={call} useSession={p.useSession} useInput={p.useInput} inputActions={p.inputActions} />
+    </main>))
+    expect(call).toHaveBeenCalledWith('pending', { sessionId: 'session', callId: 'ask' })
+    const dock = document.querySelector('.dvui-dock')
+    expect(dock?.textContent).toContain('Continue?')
+    expect(dock?.querySelector('button.dvui-submit')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('preparing')
+    await act(async () => root.unmount())
+  })
+  it('shows a Deep View Lang argument that does not compile as invalid instead of preparing', () => {
+    const fields: Record<string, unknown> = { view: 'root = Nope(' }
+    const block: ToolViewBlock = { callId: 'bad', name: 'ask_view', args: {
+      has: key => key in fields, complete: key => key in fields,
+      text: key => typeof fields[key] === 'string' ? fields[key] as string : undefined,
+      value: () => undefined,
+    } }
+    const markup = renderToStaticMarkup(<ToolCallStatus sessionId="session" callId="bad" phase="start" block={block} t={key => key}
+      store={createViewStateStore()} call={async () => ({ ok: true, value: null })} useSession={selector => selector({ running: true })} />)
+    expect(markup).toContain('invalid')
+    expect(markup).not.toContain('preparing')
   })
   it('has one editable answer after the turn closes', async () => {
     const one = card('one')
