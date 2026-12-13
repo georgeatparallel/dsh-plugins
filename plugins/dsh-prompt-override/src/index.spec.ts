@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply, resolveSettings } from './index.ts'
 import { expandHomePath, parseOverrides, readOverrides, resolveDshHome } from './overrides.ts'
 import { isDshSelfAssembly, rewriteSections, type RewriteSettings } from './rewrite.ts'
-import { CORE_CONTRACT, CORE_SECTION, TOOL_APPENDS, TOOL_REWRITES } from './texts.ts'
+import { CORE_CONTRACT, CORE_SECTION, CORE_SECTION_ORDER, TOOL_APPENDS, TOOL_REWRITES } from './texts.ts'
+
+/** Sections as a 0.3.0+ host assembles them: every contribution carries its placement. */
+type OrderedSection = AssembledSection & { order: number }
+
+const orderOf = (s: AssembledSection): unknown => (s as { order?: unknown }).order
 
 const defaults: RewriteSettings = { core: true, tools: true, devContext: 'auto', sections: {} }
 
@@ -145,6 +150,26 @@ describe('rewriteSections', () => {
     const out = rewriteSections(presentation([{ name: 'tool:read', text: 'r' }]), defaults)
     expect(names(out)).toEqual([CORE_SECTION, 'tool:read'])
     expect(names(rewriteSections(out, defaults)).filter(n => n === CORE_SECTION)).toHaveLength(1)
+  })
+
+  // Hosts since 0.3.0 persist every admitted section's `order` into the
+  // committed system message; a section missing it failed the whole turn as
+  // "session event "system/message" carries non-JSON-serializable data".
+  it('keeps every section ordered the way order-aware hosts admit them', () => {
+    const ordered: OrderedSection[] = nativeSections().map((section, index) => ({ ...section, order: (index - 1) * 500 }))
+    const input = presentation(ordered)
+    const out = rewriteSections(input, { ...defaults, sections: { 'tool:read': 'user rewrite' } })
+    for (const section of out.sections) {
+      expect(Number.isFinite(orderOf(section)), `order of ${section.name}`).toBe(true)
+      const original = ordered.find(s => s.name === section.name)
+      if (original !== undefined) expect(orderOf(section), `placement of ${section.name}`).toBe(original.order)
+    }
+    expect(orderOf(out.sections.find(s => s.name === CORE_SECTION)!)).toBe(CORE_SECTION_ORDER)
+    // The admission payload the host persists is losslessly JSON-serializable.
+    const persisted = out.sections.map((section, contentIndex) => ({
+      name: section.name, order: orderOf(section), state: 'active', contentIndex,
+    }))
+    expect(JSON.parse(JSON.stringify({ kind: 'system-prompt', sections: persisted }))).toEqual({ kind: 'system-prompt', sections: persisted })
   })
 })
 

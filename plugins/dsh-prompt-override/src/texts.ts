@@ -23,6 +23,16 @@
 /** Name of the inserted working-contract section. */
 export const CORE_SECTION = 'prompt-override:core'
 
+/**
+ * Placement of the inserted working-contract section: right after the persona
+ * prefix (host order 0) and ahead of every policy, plugin, and tool section
+ * (the nearest plugin contribution sits at 100, host policies start at 500).
+ * Hosts since 0.3.0 persist each section's placement into the committed system
+ * message, so a section this plugin creates must carry a finite numeric order;
+ * older hosts ignore the field and keep array order.
+ */
+export const CORE_SECTION_ORDER = 50
+
 /** The general working contract inserted after the persona. */
 export const CORE_CONTRACT = `# How you work
 
