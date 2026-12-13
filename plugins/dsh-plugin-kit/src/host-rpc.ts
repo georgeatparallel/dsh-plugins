@@ -110,7 +110,7 @@ export function registerHostRpcTransport(
         return
       }
       const signal = peer === undefined ? controller.signal : AbortSignal.any([controller.signal, peer.signal])
-      res.once('close', () => { if (!res.writableEnded) controller.abort() })
+      res.on('close', () => { if (!res.writableEnded) controller.abort() })
       const chunks: Buffer[] = []
       let size = 0
       for await (const chunk of req) {
