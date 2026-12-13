@@ -139,6 +139,30 @@ describe('cards in the final reply', () => {
     expect(document.body.textContent).not.toContain('preparing')
     await act(async () => root.unmount())
   })
+  it('sends an answer card with steps to the answer dock, not the progress dock', async () => {
+    const steps = { type: 'stack' as const, children: [
+      { type: 'steps' as const, items: [{ label: 'Plan', status: 'done' as const }, { label: 'Build', status: 'active' as const }] },
+      { type: 'options' as const, id: 'pick', options: [{ label: 'One' }, { label: 'Two' }] },
+    ] }
+    const fields: Record<string, unknown> = { view: steps }
+    const block: ToolViewBlock = { callId: 'ask', name: 'ask_view', args: {
+      has: key => key in fields, complete: key => key in fields,
+      text: () => undefined, value: key => fields[key],
+    } }
+    const call = vi.fn(async (endpoint: string) => endpoint === 'pending'
+      ? { ok: true, value: { id: 'view-ask', sessionId: 'session', callId: 'ask', title: 'Steps', view: steps, interactive: true, revision: 1, blocking: true } }
+      : { ok: true, value: null })
+    const p = props([], call)
+    const root = createRoot(document.getElementById('root')!)
+    await act(async () => root.render(<main>
+      <ToolCallStatus sessionId="session" callId="ask" phase="start" block={block} t={p.t} store={p.store} call={call} useSession={p.useSession} />
+      <ActivityDock sessionId="session" callId="ask" phase="start" block={block} t={p.t} store={p.store} call={call} useSession={p.useSession} useInput={p.useInput} inputActions={p.inputActions} />
+    </main>))
+    expect(call).toHaveBeenCalledWith('pending', { sessionId: 'session', callId: 'ask' })
+    expect(document.querySelector('.dvui-dock:not(.dvui-activity) button.dvui-option')).not.toBeNull()
+    expect(p.store.progress('session')).toBeUndefined()
+    await act(async () => root.unmount())
+  })
   it('shows a Deep View Lang argument that does not compile as invalid instead of preparing', () => {
     const fields: Record<string, unknown> = { view: 'root = Nope(' }
     const block: ToolViewBlock = { callId: 'bad', name: 'ask_view', args: {

@@ -444,7 +444,7 @@ export function ToolCallStatus(props: ToolViewProps & { store: ViewStore; call(e
       callId: props.callId, originCallId: props.callId })
   }, [read.presentation, props.store, props.sessionId, props.callId])
   useEffect(() => {
-    if (!running || !shown || !isActivityView(shown.view)) {
+    if (!running || !shown || shown.awaitReply || !isActivityView(shown.view)) {
       props.store.clearProgress(props.sessionId)
       return
     }
@@ -459,7 +459,8 @@ export function ToolCallStatus(props: ToolViewProps & { store: ViewStore; call(e
     return <DvuiRoot><LegacyViewCard legacy={legacy} t={viewT(t as UiT)} /></DvuiRoot>
   }
   if (read.phase !== 'preparing' && !read.isError && shown && !superseded && !tailOwned
-    && (!running || (!isActivityView(shown.view) && progress?.callId !== props.callId))
+    // An answer card always mounts ToolCallView, which hands its pending question to the dock.
+    && (!running || shown.awaitReply || (!isActivityView(shown.view) && progress?.callId !== props.callId))
     && (running || !shown.awaitReply)) {
     return <ToolCallView {...props} surface="inline" liveSnapshot={live?.originCallId === props.callId} />
   }
