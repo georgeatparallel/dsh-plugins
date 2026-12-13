@@ -31,6 +31,7 @@ import {
   findLiveDesktopNewVersionButton,
   installUpdateButtonInterceptor,
   readClientRuntimeHints,
+  readDesktopUpdateHints,
   triggerNativeControlOnce,
   type InterceptedTrigger,
 } from './dsh-interceptor.ts'
@@ -96,6 +97,13 @@ type ModalMode =
     targetVersionHint?: string
     interceptedButton?: HTMLElement | null
   }
+
+function isDesktopDshUpdate(
+  interceptedButton: HTMLElement | null | undefined,
+  status: DshUpdateCheckResult | null,
+): boolean {
+  return Boolean(interceptedButton || status?.isDesktopHost || readClientRuntimeHints().hasDesktopBridge)
+}
 
 interface StoreSnapshot {
   modal: ModalMode | null
@@ -306,20 +314,22 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
   async function checkDsh(options: {
     targetVersionHint?: string
     channelHint?: UpdateChannel
+    desktopPreview?: boolean
     forceRefresh?: boolean
   } = {}): Promise<DshUpdateCheckResult | null> {
     const hints = readClientRuntimeHints()
     const generation = ++dshCheckGeneration
     setState({ dshLoading: true, dshError: null })
     try {
+      const native = hints.hasDesktopBridge ? await readDesktopUpdateHints() : {}
+      if (generation !== dshCheckGeneration) return null
+      const desktopTargetVersion = native.desktopTargetVersion ?? options.targetVersionHint ?? hints.desktopTargetVersion
+      const channel = native.channel ?? options.channelHint ?? hints.channel
       const res = await rpcCall<DshUpdateCheckResult>('dsh.check', {
         ...(hints.clientVersion ? { clientVersion: hints.clientVersion } : {}),
-        ...(options.targetVersionHint || hints.desktopTargetVersion
-          ? { desktopTargetVersion: options.targetVersionHint ?? hints.desktopTargetVersion }
-          : {}),
-        ...(options.channelHint || hints.channel
-          ? { channel: options.channelHint ?? hints.channel }
-          : {}),
+        ...(desktopTargetVersion ? { desktopTargetVersion } : {}),
+        ...(channel ? { channel } : {}),
+        ...(hints.hasDesktopBridge || options.desktopPreview ? { desktopPreview: true } : {}),
         ...(options.forceRefresh ? { forceRefresh: true } : {}),
       })
       if (generation !== dshCheckGeneration) return null
@@ -411,6 +421,7 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
     void checkDsh({
       targetVersionHint: options.targetVersionHint,
       channelHint: options.channelHint,
+      desktopPreview: Boolean(options.interceptedButton),
       forceRefresh: options.forceRefresh,
     })
   }
@@ -480,14 +491,21 @@ export function createUpdateClientController(client: ClientHostContext, logger?:
     try {
       // 1. Prefer triggering the native Desktop update button via one-shot passthrough.
       const triggeredNative = triggerNativeControlOnce(
-        modal.interceptedButton,
-        () => findLiveDesktopNewVersionButton(),
+        findLiveDesktopNewVersionButton(undefined, modal.interceptedButton),
       )
       if (triggeredNative) {
         setState({
           applyingKey: null,
           modal: null,
           toastMessage: { tone: 'success', text: text.desktopDownloadTriggered },
+        })
+        return
+      }
+
+      if (isDesktopDshUpdate(modal.interceptedButton, status)) {
+        setState({
+          applyingKey: null,
+          applyError: locale === 'zh' ? '桌面更新按钮已不可用，请重新打开更新预览。' : 'The desktop update action is no longer available. Reopen the preview.',
         })
         return
       }
@@ -650,6 +668,25 @@ function useControllerSnapshot(controller: UpdateClientController): StoreSnapsho
   return useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
 }
 
+function useNativeDesktopConfirmation(modal: ModalMode | null): boolean {
+  const isDsh = modal?.kind === 'dsh'
+  const interceptedButton = modal?.interceptedButton
+  const hasNativeButton = useCallback(
+    () => isDsh && findLiveDesktopNewVersionButton(undefined, interceptedButton) !== null,
+    [isDsh, interceptedButton],
+  )
+  const subscribe = useCallback((onChange: () => void) => {
+    if (!isDsh || typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
+    const observer = new MutationObserver(onChange)
+    observer.observe(document.body, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ['disabled', 'aria-disabled', 'hidden', 'inert', 'class', 'style', 'data-update-phase', 'data-desktop-update', 'data-phase'],
+    })
+    return () => observer.disconnect()
+  }, [isDsh])
+  return useSyncExternalStore(subscribe, hasNativeButton, () => false)
+}
+
 function ExternalLink({ url, children, className }: { url: string; children: string; className?: string }) {
   return (
     <a
@@ -774,31 +811,14 @@ export function DshUpdateOverlay({
   const releasesUrl = isDsh ? snap.dshStatus?.releasesUrl : pluginEntry?.releasesUrl
   const busy = Boolean(snap.applyingKey)
 
-  const canConfirm = useMemo(() => {
-    if (busy || snap.applyOutcome?.tone === 'success') return false
-    if (isDsh) {
-      const hasNativeButton = Boolean(
-        (modal?.interceptedButton && modal.interceptedButton.isConnected)
-          || findLiveDesktopNewVersionButton(),
-      )
-      return Boolean(hasNativeButton || (hasUpdate && targetVersion))
-    }
-    return Boolean(pluginEntry && pluginEntry.hasUpdate && pluginEntry.canApplyUpdate)
-  }, [busy, snap.applyOutcome, isDsh, modal, hasUpdate, targetVersion, pluginEntry])
-
-  const confirmLabel = useMemo(() => {
-    if (busy) return text.updatingNow
-    if (isDsh) {
-      const hasDesktop = Boolean(
-        snap.dshStatus?.isDesktopHost
-          || readClientRuntimeHints().hasDesktopBridge
-          || modal?.interceptedButton
-          || findLiveDesktopNewVersionButton(),
-      )
-      return hasDesktop ? text.confirmDshDesktopUpdate : text.confirmDshCliUpdate
-    }
-    return text.confirmPluginUpdate
-  }, [busy, isDsh, snap.dshStatus, modal, text])
+  const hasNativeButton = useNativeDesktopConfirmation(modal)
+  const desktopConfirmation = isDsh && (hasNativeButton || isDesktopDshUpdate(modal.interceptedButton, snap.dshStatus))
+  const canConfirm = !busy && snap.applyOutcome?.tone !== 'success' && (isDsh
+    ? (desktopConfirmation ? hasNativeButton : Boolean(hasUpdate && targetVersion))
+    : Boolean(pluginEntry?.hasUpdate && pluginEntry.canApplyUpdate))
+  const confirmLabel = busy ? text.updatingNow : isDsh
+    ? (desktopConfirmation ? text.confirmDshDesktopUpdate : text.confirmDshCliUpdate)
+    : text.confirmPluginUpdate
 
   const modalTitle = isDsh
     ? text.dshModalTitle
@@ -837,6 +857,7 @@ export function DshUpdateOverlay({
                     void controller.checkDsh({
                       targetVersionHint: modal.targetVersionHint,
                       channelHint: modal.channelHint,
+                      desktopPreview: Boolean(modal.interceptedButton),
                       forceRefresh: true,
                     })
                   } else {

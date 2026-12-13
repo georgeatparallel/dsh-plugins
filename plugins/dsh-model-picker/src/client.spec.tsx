@@ -1,11 +1,11 @@
+// @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import {
-  ComposerModelSeat, directoryChoices, ModelPicker, modelPickerCss, pickerCopy,
+  apply, ComposerModelSeat, directoryChoices, ModelPicker, NativeModelCardsPane, modelPickerCss, pickerCopy,
 } from './client.tsx'
 import { PeriodicCardMenu, SYMBOL_PICK_DELAY_MS } from './periodic-cards.tsx'
 import { createPeriodicPrefsStore, setPeriodicStoreForTests, STORAGE_KEY } from './periodic-store.ts'
@@ -92,9 +92,7 @@ function jsdomEnv(options?: { viewMode?: 'cards' | 'list'; prefs?: Record<string
     dom,
     click(el: Element) { return act(() => { el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) }) },
     async slide(el: HTMLInputElement, value: string) {
-      // React 18 tracks input values: Simulate.change exercises the real
-      // controlled-input path, then a pointerup commits the slider gesture.
-      await act(async () => Simulate.change(el, { target: { value } } as never))
+      await act(async () => changeValue(el, value))
       await act(async () => { el.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })) })
     },
     async done(root: Root) {
@@ -108,6 +106,30 @@ function jsdomEnv(options?: { viewMode?: 'cards' | 'list'; prefs?: Record<string
       dom.window.close()
     },
   }
+}
+
+function changeValue(input: HTMLInputElement, value: string): void {
+  const win = input.ownerDocument.defaultView!
+  Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new win.Event('input', { bubbles: true }))
+  input.dispatchEvent(new win.Event('change', { bubbles: true }))
+}
+
+function mouse(element: Element, name: 'dblclick' | 'contextmenu', init?: MouseEventInit): void {
+  const win = element.ownerDocument.defaultView!
+  element.dispatchEvent(new win.MouseEvent(name, { bubbles: true, cancelable: true, ...init }))
+}
+
+function keyDown(element: Element, key: string): void {
+  const win = element.ownerDocument.defaultView!
+  element.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key }))
+}
+
+function drag(element: Element, name: 'dragstart' | 'dragover' | 'drop' | 'dragend', dataTransfer: unknown): void {
+  const win = element.ownerDocument.defaultView!
+  const event = new win.MouseEvent(name, { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+  element.dispatchEvent(event)
 }
 
 function mount(dom: JSDOM): Root {
@@ -309,7 +331,7 @@ describe('ModelPicker periodic card grid (default view)', () => {
       await env.click(env.dom.window.document.querySelector('button')!)
       const surface = env.dom.window.document.querySelector<HTMLElement>('.dsh-model-picker-periodicSurface')!
       const widthSlider = env.dom.window.document.querySelector<HTMLInputElement>('.dsh-model-picker-widthSlider')!
-      await act(async () => Simulate.change(widthSlider, { target: { value: '204' } } as never))
+      await act(async () => changeValue(widthSlider, '204'))
       expect(surface.style.getPropertyValue('--_card-w')).toBe('204px')
 
       // Switch to List view and verify searchbox renders.
@@ -346,11 +368,11 @@ describe('ModelPicker periodic card grid (default view)', () => {
       // window; the rename that follows cancels it, so renaming never
       // selects the model.
       await env.click(symbolLine)
-      await act(async () => Simulate.doubleClick(symbolLine))
+      await act(async () => mouse(symbolLine, 'dblclick'))
       const input = card.querySelector<HTMLInputElement>('.dsh-model-picker-shortInput')!
       expect(input).not.toBeNull()
-      await act(async () => { input.value = 'Zz'; Simulate.change(input, { target: { value: 'Zz' } } as never) })
-      await act(async () => Simulate.keyDown(input, { key: 'Escape' }))
+      await act(async () => { changeValue(input, 'Zz') })
+      await act(async () => keyDown(input, 'Escape'))
       const stored = env.dom.window.localStorage.getItem(STORAGE_KEY)
       const storedAliases = stored ? JSON.parse(stored).aliases : {}
       expect(storedAliases).toEqual({})
@@ -381,26 +403,26 @@ describe('ModelPicker periodic card grid (default view)', () => {
       ))
       await env.click(env.dom.window.document.querySelector('button')!)
       const card = env.dom.window.document.querySelector('.dsh-model-picker-card')!
-      await act(async () => Simulate.doubleClick(card.querySelector('.dsh-model-picker-symbolLine')!))
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
       let input = card.querySelector<HTMLInputElement>('.dsh-model-picker-shortInput')!
       expect(input.value).toBe('Diffusiongemma')
-      await act(async () => Simulate.keyDown(input, { key: 'Enter' }))
+      await act(async () => keyDown(input, 'Enter'))
       expect(card.querySelector('.dsh-model-picker-short')!.textContent).toBe('Diffusiongemma')
       expect(JSON.parse(env.dom.window.localStorage.getItem(STORAGE_KEY) ?? '{}').aliases ?? {}).toEqual({})
 
       // Real edits still use the 12-character persistence limit.
-      await act(async () => Simulate.doubleClick(card.querySelector('.dsh-model-picker-symbolLine')!))
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
       input = card.querySelector<HTMLInputElement>('.dsh-model-picker-shortInput')!
-      await act(async () => { input.value = 'RenamedLongAlias'; Simulate.change(input, { target: { value: 'RenamedLongAlias' } } as never) })
-      await act(async () => Simulate.keyDown(input, { key: 'Enter' }))
+      await act(async () => { changeValue(input, 'RenamedLongAlias') })
+      await act(async () => keyDown(input, 'Enter'))
       expect(JSON.parse(env.dom.window.localStorage.getItem(STORAGE_KEY) ?? '{}').aliases)
         .toMatchObject({ diffusiongemma: 'RenamedLongA' })
 
       // Clearing an actual edit restores the complete default, not its truncation.
-      await act(async () => Simulate.doubleClick(card.querySelector('.dsh-model-picker-symbolLine')!))
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
       input = card.querySelector<HTMLInputElement>('.dsh-model-picker-shortInput')!
-      await act(async () => { input.value = ''; Simulate.change(input, { target: { value: '' } } as never) })
-      await act(async () => Simulate.keyDown(input, { key: 'Enter' }))
+      await act(async () => { changeValue(input, '') })
+      await act(async () => keyDown(input, 'Enter'))
       expect(card.querySelector('.dsh-model-picker-short')!.textContent).toBe('Diffusiongemma')
       expect(JSON.parse(env.dom.window.localStorage.getItem(STORAGE_KEY) ?? '{}').aliases ?? {}).toEqual({})
     } finally { await env.done(root) }
@@ -421,10 +443,10 @@ describe('ModelPicker periodic card grid (default view)', () => {
       ))
       await env.click(env.dom.window.document.querySelector('button')!)
       const card = [...env.dom.window.document.querySelectorAll('.dsh-model-picker-card')][0]!
-      await act(async () => Simulate.doubleClick(card.querySelector('.dsh-model-picker-symbolLine')!))
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
       const input = card.querySelector<HTMLInputElement>('.dsh-model-picker-shortInput')!
-      await act(async () => { input.value = 'NeonAlias'; Simulate.change(input, { target: { value: 'NeonAlias' } } as never) })
-      await act(async () => Simulate.keyDown(input, { key: 'Enter' }))
+      await act(async () => { changeValue(input, 'NeonAlias') })
+      await act(async () => keyDown(input, 'Enter'))
       expect(JSON.parse(env.dom.window.localStorage.getItem(STORAGE_KEY) ?? '{}').aliases)
         .toMatchObject({ 'gemini-4-neon': 'NeonAlias' })
     } finally { await env.done(root) }
@@ -490,7 +512,7 @@ describe('ModelPicker periodic card grid (default view)', () => {
       const resetBtn = surface.querySelector('.dsh-model-picker-resetBtn')
       expect(resetBtn === null || (resetBtn as HTMLButtonElement).disabled).toBe(true)
       const before = env.dom.window.localStorage.getItem(STORAGE_KEY)
-      await act(async () => Simulate.change(widthSlider, { target: { value: '240' } } as never))
+      await act(async () => changeValue(widthSlider, '240'))
       expect(env.dom.window.localStorage.getItem(STORAGE_KEY)).toBe(before)
     } finally { await env.done(root) }
   })
@@ -532,7 +554,7 @@ describe('ModelPicker periodic card grid (default view)', () => {
       expect(doc.activeElement).toBe(filter)
 
       // Enter picks the first visible card with an explicit no-effort pick.
-      await act(async () => Simulate.keyDown(filter, { key: 'Enter' }))
+      await act(async () => keyDown(filter, 'Enter'))
       expect(onPickWithEffort).toHaveBeenCalledWith({ provider: 'xai', model: 'grok-4.6' }, undefined)
 
       // First Escape clears the query but keeps the panel; the second closes it.
@@ -624,13 +646,13 @@ describe('ModelPicker periodic card grid (default view)', () => {
       const dst = cardsNow()[2]!
       const dataTransfer = { effectAllowed: '', setData: () => {}, getData: () => '' }
       await act(async () => {
-        Simulate.dragStart(src, { dataTransfer })
-        Simulate.dragOver(dst, { dataTransfer })
+        drag(src, 'dragstart', dataTransfer)
+        drag(dst, 'dragover', dataTransfer)
       })
       expect(dst.getAttribute('data-drop')).toBeNull()
       await act(async () => {
-        Simulate.drop(dst, { dataTransfer })
-        Simulate.dragEnd(src, { dataTransfer })
+        drag(dst, 'drop', dataTransfer)
+        drag(src, 'dragend', dataTransfer)
       })
       expect(cardsNow().map(card => card.getAttribute('data-card-key'))).toEqual([
         'grok-4.6', 'gemini-4-neon', 'grok-4.7',
@@ -658,7 +680,7 @@ describe('ModelPicker periodic card grid (default view)', () => {
       await env.click(doc.querySelector('button')!)
       const cardsNow = () => [...doc.querySelectorAll<HTMLElement>('.dsh-model-picker-card')]
       const openMenuOn = async (index: number) => {
-        await act(async () => Simulate.contextMenu(cardsNow()[index]!, { clientX: 40, clientY: 50 }))
+        await act(async () => mouse(cardsNow()[index]!, 'contextmenu', { clientX: 40, clientY: 50 }))
         return doc.querySelector<HTMLElement>('.dsh-model-picker-cardMenu')!
       }
       const menuItem = (menu: HTMLElement, text: string) =>
@@ -730,7 +752,7 @@ describe('ModelPicker periodic card grid (default view)', () => {
       await env.click(doc.querySelector('button')!)
       await act(async () => root.render(<Probe disabled={true} />))
       const card = doc.querySelector<HTMLElement>('.dsh-model-picker-card')!
-      await act(async () => Simulate.contextMenu(card, { clientX: 40, clientY: 50 }))
+      await act(async () => mouse(card, 'contextmenu', { clientX: 40, clientY: 50 }))
       expect(doc.querySelector('.dsh-model-picker-cardMenu')).toBeNull()
     } finally { await env.done(root) }
   })
@@ -1177,7 +1199,7 @@ describe('ComposerModelSeat', () => {
       const menu = env.dom.window.document.querySelector('.dsh-model-menu-menu')!
       const groupsEl = env.dom.window.document.querySelector<HTMLElement>('.dsh-model-menu-groups')!
       const slider = env.dom.window.document.querySelector<HTMLInputElement>('input[type="range"]')!
-      await act(async () => Simulate.change(search, { target: { value: 'Tw' } } as never))
+      await act(async () => changeValue(search, 'Tw'))
       search.focus()
       groupsEl.scrollTop = 48
       const loads = props.load.mock.calls.length
@@ -1243,5 +1265,278 @@ describe('ComposerModelSeat', () => {
       await env.click(sharedCard.querySelector('.dsh-model-picker-cardBody')!)
       expect(props.select).toHaveBeenCalledWith({ provider: 'p', model: 'one', reasoningEffort: undefined })
     } finally { await env.done(root) }
+  })
+})
+
+
+describe('native model pane compatibility', () => {
+  it('installs root-menu styles before the pane renders and removes them on disposal', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { head } = env.dom.window.document
+    const cleanups: (() => void)[] = []
+    const host = {
+      slots: { registerFactory: vi.fn() },
+      inject: vi.fn(),
+      effect: (run: () => (() => void) | undefined) => {
+        const cleanup = run()
+        if (cleanup) cleanups.push(cleanup)
+      },
+    }
+    try {
+      apply(host as never)
+      const style = head.querySelector('style[data-plugin="@klarkxy/dsh-model-picker"]')
+      expect(style?.textContent).toBe(modelPickerCss)
+    } finally {
+      for (const cleanup of cleanups.reverse()) cleanup()
+      expect(head.querySelector('style[data-plugin="@klarkxy/dsh-model-picker"]')).toBeNull()
+      await env.done(root)
+    }
+  })
+
+  it('removes the legacy shadow when the 0.3 pane mounts, restores it for legacy, and cleans up', async () => {
+    const registrations = new Map<string, { spec: { name: string; id?: string; key?: string }; component: (...args: never[]) => unknown }>()
+    const watchers = new Map<string, () => (() => void) | undefined>()
+    const mounted = new Map<string, (() => void) | undefined>()
+    const composer = 'conversation.input.model'
+    const pane = 'conversation.input.model.pane'
+    const options = 'conversation.input.model.options'
+    function declare(name: string) { mounted.set(name, watchers.get(name)?.()) }
+    function undeclare(name: string) { mounted.get(name)?.(); mounted.delete(name) }
+    const slots = {
+      registerFactory: vi.fn(),
+      inject: (name: string, run: () => (() => void) | undefined) => {
+        watchers.set(name, run)
+        if (mounted.has(name)) declare(name)
+        return () => { undeclare(name); watchers.delete(name) }
+      },
+      register: (spec: { name: string; id?: string; key?: string }, component: (...args: never[]) => unknown) => {
+        const id = spec.name + (spec.key ?? spec.id ?? '')
+        registrations.set(id, { spec, component })
+        return () => { registrations.delete(id) }
+      },
+    }
+    let cleanup: (() => void) | undefined
+    const host = {
+      slots, locale: undefined, sessions: undefined,
+      modelDirectories: {},
+      effect: (run: () => (() => void) | undefined, label?: string) => {
+        const dispose = run()
+        if (label === 'model-picker.host-menu') cleanup = dispose
+      },
+      inject: (_deps: string[], run: (host: unknown) => void): void => run(host),
+    }
+    apply(host as never)
+
+    declare(composer)
+    await Promise.resolve()
+    expect(registrations.has(composer)).toBe(true)
+
+    declare(pane)
+    declare(options)
+    await Promise.resolve()
+    expect(registrations.has(composer)).toBe(false)
+    const entry = registrations.get(options + 'klarkxy.model-picker.cards')!
+    expect(entry.spec.name).toBe(options)
+    const openPane = vi.fn()
+    const element = entry.component({ locked: false, t: pickerCopy('en'), openPane } as never) as { props: { onClick(): void } }
+    element.props.onClick()
+    expect(openPane).toHaveBeenCalledWith({ key: 'klarkxy.model-picker.cards', title: 'Model cards' })
+    expect(registrations.has(pane + 'klarkxy.model-picker.cards')).toBe(true)
+
+    undeclare(pane)
+    await Promise.resolve()
+    expect(registrations.has(composer)).toBe(true)
+    expect(registrations.has(options + 'klarkxy.model-picker.cards')).toBe(false)
+    cleanup?.()
+    await Promise.resolve()
+    expect(registrations.size).toBe(0)
+  })
+
+  it('keeps the periodic surface inside the host pane (no competing portal) and respects the host lock', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { directory } = makeDirectory({ groups: periodicGroups })
+    const select = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const props = { directory: directory as never, select, available: true, load: () => {}, t: pickerCopy('en'), reportFailure: vi.fn() }
+    try {
+      await act(async () => root.render(<NativeModelCardsPane {...props} locked />))
+      const panel = env.dom.window.document.querySelector('#root .dsh-model-picker-periodicInline')
+      expect(panel).not.toBeNull()
+      const effort = panel!.querySelector<HTMLButtonElement>('.dsh-model-picker-effortCell')!
+      expect(effort.disabled).toBe(true)
+      await env.click(effort)
+      expect(select).not.toHaveBeenCalled()
+      await act(async () => root.render(<NativeModelCardsPane {...props} locked={false} />))
+      await env.click(effort)
+      expect(select).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('dismisses local card state before letting Escape reach the host, and only filters inside the pane', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document, MouseEvent } = env.dom.window
+    const { directory } = makeDirectory({ groups: periodicGroups })
+    const hostEscape = vi.fn()
+    try {
+      await act(async () => root.render(<div onKeyDown={event => { if (event.key === 'Escape') hostEscape() }}>
+        <button type="button" id="outside">Outside pane</button>
+        <NativeModelCardsPane directory={directory as never} select={vi.fn()} available load={vi.fn()}
+          locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />
+      </div>))
+      const card = document.querySelector('[data-card-key="gemini-4-neon"]')!
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector<HTMLInputElement>('input[type="search"]')!
+      const cardMenu = () => panel.querySelector('.dsh-model-picker-cardMenu')
+
+      await act(async () => mouse(card, 'contextmenu'))
+      expect(cardMenu()).not.toBeNull()
+      await act(async () => panel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+      expect(cardMenu()).toBeNull()
+      await act(async () => mouse(card, 'contextmenu'))
+      await act(async () => keyDown(document.activeElement!, 'Escape'))
+      expect(cardMenu()).toBeNull()
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      const provider = card.querySelector('.dsh-model-picker-provBtn')!
+      await env.click(provider)
+      expect(provider.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => keyDown(provider, 'Escape'))
+      expect(provider.getAttribute('aria-expanded')).toBe('false')
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
+      const editor = panel.querySelector('.dsh-model-picker-shortInput')!
+      expect(editor).not.toBeNull()
+      await act(async () => keyDown(editor, 'Escape'))
+      expect(panel.querySelector('.dsh-model-picker-shortInput')).toBeNull()
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      await act(async () => keyDown(document.getElementById('outside')!, 'x'))
+      expect(filter.value).toBe('')
+      await act(async () => keyDown(card.querySelector('.dsh-model-picker-cardBody')!, 'g'))
+      expect(filter.value).toBe('g')
+      expect(document.activeElement).toBe(filter)
+      await act(async () => keyDown(filter, 'Escape'))
+      expect(filter.value).toBe('')
+      expect(hostEscape).not.toHaveBeenCalled()
+      await act(async () => keyDown(filter, 'Escape'))
+      expect(hostEscape).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('returns focus to the inline filter when a focused provider option is activated', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document } = env.dom.window
+    const { directory, set } = makeDirectory({ groups: periodicGroups })
+    const select = vi.fn(async () => set({ status: 'selecting' }))
+    const hostEscape = vi.fn()
+    try {
+      await act(async () => root.render(<div onKeyDown={event => { if (event.key === 'Escape') hostEscape() }}>
+        <NativeModelCardsPane directory={directory as never} select={select as never} available load={vi.fn()}
+          locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />
+      </div>))
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector('input[type="search"]')!
+      const card = panel.querySelector('[data-card-key="gemini-4-neon"]')!
+      await env.click(card.querySelector('.dsh-model-picker-provBtn')!)
+      const option = card.querySelector<HTMLButtonElement>('[role="option"]:last-child')!
+      option.focus()
+      expect(document.activeElement).toBe(option)
+      await env.click(option)
+      expect(select).toHaveBeenCalledOnce()
+      expect(option.isConnected).toBe(false)
+      expect(document.activeElement).toBe(filter)
+      await act(async () => keyDown(document.activeElement!, 'Escape'))
+      expect(hostEscape).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('lets the browser tab between available pane controls and gives boundary tabs to the host', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document, KeyboardEvent } = env.dom.window
+    const { directory } = makeDirectory({ groups: periodicGroups })
+    const hostTab = vi.fn()
+    const props = { directory: directory as never, select: vi.fn(), available: true,
+      load: vi.fn(), t: pickerCopy('en'), reportFailure: vi.fn() }
+    const render = (locked: boolean) => act(() => root.render(<div onKeyDown={event => {
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        hostTab(event.shiftKey)
+      }
+    }}>
+      <NativeModelCardsPane {...props} locked={locked} />
+    </div>))
+    const tab = (control: Element, shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+      control.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    try {
+      await render(false)
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector('input[type="search"]')!
+      const width = panel.querySelector('input[type="range"]')!
+      const last = [...panel.querySelectorAll('.dsh-model-picker-effortCell')].at(-1)!
+      expect(tab(filter)).toBe(false)
+      expect(tab(width, true)).toBe(false)
+      expect(hostTab).not.toHaveBeenCalled()
+      expect(tab(filter, true)).toBe(true)
+      expect(tab(last)).toBe(true)
+      expect(hostTab.mock.calls).toEqual([[true], [false]])
+
+      await render(true)
+      expect(tab(filter)).toBe(true)
+      expect(hostTab).toHaveBeenLastCalledWith(false)
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('shows native directory status and retries, but skips redundant and unroutable card selections', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document } = env.dom.window
+    const current = { provider: 'google', model: 'gemini-4-neon' }
+    const { directory, set } = makeDirectory({ groups: [], current: null, status: 'loading' })
+    const load = vi.fn()
+    const select = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    try {
+      await act(async () => root.render(<NativeModelCardsPane directory={directory as never} select={select}
+        available load={load} locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />))
+      const status = () => document.querySelector('.dsh-model-picker-status')?.textContent
+      expect(status()).toContain('Refreshing model list')
+      await act(async () => set({ status: 'error', error: 'offline' }))
+      expect(status()).toContain('offline')
+      await env.click(document.querySelector('.dsh-model-picker-retry')!)
+      expect(load).toHaveBeenCalledTimes(2)
+
+      await act(async () => set({
+        groups: periodicGroups, current, status: 'ready', error: null, routable: false,
+        failures: [{ id: 'missing', name: 'Missing provider', message: 'unavailable' }],
+      }))
+      expect(status()).toContain('The selected model is not in the available catalog')
+      expect(status()).toContain('Missing provider: unavailable')
+      const card = document.querySelector('[data-card-key="gemini-4-neon"]')!
+      const effort = card.querySelector('.dsh-model-picker-effortCell')!
+      await env.click(effort)
+      expect(select).not.toHaveBeenCalled()
+      await act(async () => set({ routable: true }))
+      await act(async () => keyDown(card.querySelector('.dsh-model-picker-cardBody')!, 'Enter'))
+      expect(select).not.toHaveBeenCalled()
+      await env.click(effort)
+      expect(select).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
   })
 })

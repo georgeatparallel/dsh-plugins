@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -10,9 +11,140 @@ import {
   type ClientHostContext,
 } from './client.tsx'
 import { RPC_CHANNEL } from './contracts.ts'
-import { installUpdateButtonInterceptor, matchInterceptableTrigger } from './dsh-interceptor.ts'
+import { installUpdateButtonInterceptor, matchInterceptableTrigger, readClientRuntimeHints, readDesktopUpdateHints } from './dsh-interceptor.ts'
+
+describe('shell update bridge compatibility', () => {
+  it.each(['develop', 'nightly', 'stable'] as const)('uses the exact target and preserves %s independently from SemVer', async channel => {
+    const calls: unknown[] = []
+    const nativeOpen = vi.fn()
+    const controller = createUpdateClientController({
+      connection: { rpc: { call: async (_route, _endpoint, payload) => {
+        calls.push(payload)
+        return { ok: true, value: {} }
+      } } },
+    })
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'dshDesktop')
+    Object.defineProperty(globalThis, 'dshDesktop', { configurable: true, value: {
+      protocolVersion: 1,
+      updates: {
+        open: nativeOpen,
+        status: async () => ({ phase: 'available', version: '0.3.0-rc.1' }),
+        channels: { get: async () => ({ channel, changing: false }) },
+      },
+    } })
+    try {
+      await controller.checkDsh({ targetVersionHint: '0.2.3-alpha.4', channelHint: 'prerelease' })
+      expect(calls).toEqual([{ desktopPreview: true, desktopTargetVersion: '0.3.0-rc.1', channel }])
+      expect(nativeOpen).not.toHaveBeenCalled()
+    } finally {
+      if (previous) Object.defineProperty(globalThis, 'dshDesktop', previous)
+      else Reflect.deleteProperty(globalThis, 'dshDesktop')
+    }
+  })
+
+  it('distinguishes Web placeholders, old carriers and failing or non-available 0.3 status', async () => {
+    expect(readClientRuntimeHints({ dshDesktop: { protocolVersion: 1 } }).hasDesktopBridge).toBe(false)
+    expect(readClientRuntimeHints({ dshDesktop: { updates: { getSnapshot: () => ({ version: '0.2.2-rc.5', channel: 'nightly' }) } } }))
+      .toEqual({ hasDesktopBridge: true, desktopTargetVersion: '0.2.2-rc.5', channel: 'nightly' })
+    expect(await readDesktopUpdateHints({ dshDesktop: { updates: {
+      status: async () => ({ phase: 'checking', version: '0.3.0-rc.1' }),
+      channels: { get: async () => { throw new Error('IPC unavailable') } },
+    } } })).toEqual({})
+    expect(await readDesktopUpdateHints({ dshDesktop: { updates: {
+      status: async () => ({ phase: 'available', version: '0.3.0-rc.1', configurationError: 'read' }),
+      channels: { get: async () => ({ channel: 'develop', changing: true }) },
+    } } })).toEqual({})
+  })
+})
 
 describe('dsh-update client button interception & confirmation flow', () => {
+  it.each([true, false])('requires a live Desktop control while preserving CLI confirmation (desktop: %s)', async desktop => {
+    const nativeOpen = vi.fn()
+    if (desktop) vi.stubGlobal('dshDesktop', {
+      updates: { open: nativeOpen, status: async () => ({ phase: 'available', version: '0.3.0-rc.1' }) },
+    })
+    const call = vi.fn(async () => ({ ok: true, value: {
+      currentVersion: '0.2.2-rc.5', targetVersion: '0.3.0-rc.1', hasUpdate: true, isDesktopHost: false, releases: [],
+    } }))
+    const client: ClientHostContext = {
+      connection: { rpc: { call } },
+      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+      slots: { inject: () => () => {}, register: () => () => {} },
+    }
+    const controller = createUpdateClientController(client)
+    const container = document.createElement('div')
+    const nativeButton = document.createElement('button')
+    const nativeClick = vi.fn()
+    nativeButton.textContent = 'New version'
+    nativeButton.addEventListener('click', nativeClick)
+    document.body.append(container)
+    const root = createRoot(container)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    try {
+      await act(async () => {
+        controller.openDshModal()
+        root.render(createElement(DshUpdateOverlay, { client, controller }))
+      })
+      const confirm = document.querySelector<HTMLButtonElement>('[data-testid="dsh-upd-confirm-button"]')!
+      expect(confirm.disabled).toBe(desktop)
+      if (!desktop) {
+        expect(confirm.textContent).toContain('Update CLI Now')
+        return
+      }
+      await act(async () => confirm.click())
+      await act(async () => controller.confirmDshUpdate('en'))
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(nativeOpen).not.toHaveBeenCalled()
+
+      await act(async () => { document.body.append(nativeButton) })
+      expect(confirm.disabled).toBe(false)
+      await act(async () => { nativeButton.setAttribute('aria-disabled', 'true') })
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { nativeButton.removeAttribute('aria-disabled') })
+      expect(confirm.disabled).toBe(false)
+      await act(async () => { nativeButton.remove() })
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { document.body.append(nativeButton) })
+      await act(async () => confirm.click())
+      expect(nativeClick).toHaveBeenCalledOnce()
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(nativeOpen).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+      nativeButton.remove()
+      container.remove()
+    }
+  })
+
+  it('keeps an intercepted Desktop preview read-only when rechecking without a bridge or known target', async () => {
+    const call = vi.fn(async () => ({ ok: true, value: { releases: [] } }))
+    const client: ClientHostContext = {
+      connection: { rpc: { call } },
+      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+      slots: { inject: () => () => {}, register: () => () => {} },
+    }
+    const controller = createUpdateClientController(client)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    try {
+      await act(async () => {
+        controller.openDshModal({ interceptedButton: document.createElement('button') })
+        root.render(createElement(DshUpdateOverlay, { client, controller }))
+      })
+      expect(call).toHaveBeenLastCalledWith(RPC_CHANNEL, 'dsh.check', { desktopPreview: true })
+      const recheck = [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Check again')!
+      await act(async () => recheck.click())
+      expect(call).toHaveBeenLastCalledWith(RPC_CHANNEL, 'dsh.check', { desktopPreview: true, forceRefresh: true })
+    } finally {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+      container.remove()
+    }
+  })
+
   it('intercepts clicking [新版本] before download starts, shows Release Logs, and triggers download ONLY on confirm', async () => {
     const rpcCalls: Array<[string, unknown]> = []
     const client: ClientHostContext = {

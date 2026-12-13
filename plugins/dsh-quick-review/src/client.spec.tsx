@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
-import { QuickReviewAction } from './client.tsx'
+import { QuickReviewAction, ReviewConversationPanel } from './client.tsx'
 
 /**
  * Renders the header action for real (see client-render.spec.tsx in
@@ -93,6 +93,30 @@ describe('quick review action', () => {
         sourceSessionId: 's1',
         model: { provider: 'p1', model: 'm1' },
       })
+    } finally {
+      await restore()
+    }
+  })
+})
+
+describe('embedded review panel', () => {
+  it('provides the new host workspace contract without adopting a session or navigating', async () => {
+    const { root, restore } = mount()
+    const adopt = vi.fn()
+    const render = vi.fn((_slot: string, _props: unknown) => null)
+    const withState = (value: unknown) => ((select: (state: unknown) => unknown) => select(value)) as never
+    try {
+      await act(async () => root.render(<ReviewConversationPanel
+        sessionId={'review-1' as never}
+        useSession={withState({ blank: true, openState: 'open' })}
+        useConversation={withState({ activeTargets: new Set() })}
+        useSessions={withState({ byId: { 'review-1': { blank: true } } })}
+        renderFactorySlot={render as never}
+      />))
+      expect(render).toHaveBeenCalledWith('conversation.content', expect.objectContaining({ variant: 'embedded', phase: 'hero', hero: true }), expect.anything())
+      const input = render.mock.calls[0]![1] as { onWorkspaceSelected(workspace: string, adopter: typeof adopt): Promise<void> }
+      await input.onWorkspaceSelected('unrelated-workspace', adopt)
+      expect(adopt).not.toHaveBeenCalled()
     } finally {
       await restore()
     }

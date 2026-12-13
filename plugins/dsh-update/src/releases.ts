@@ -155,12 +155,12 @@ export class ReleaseMetadataResolver {
       })
 
       // Determine latest version on the active channel (if all releases are prereleases, fall back to prereleases).
-      const channelCandidates = mapped.filter(entry =>
-        channel === 'prerelease' ? true : !entry.prerelease,
-      )
+      const channelCandidates = channel === 'stable' ? mapped.filter(entry => !entry.prerelease) : mapped
       const effectivePool = channelCandidates.length > 0 ? channelCandidates : mapped
       const latestVersion = effectivePool[0]?.version ?? null
-      const targetVersion = explicitTarget ?? latestVersion
+      // GitHub releases are source notes, not the Desktop rollout or channel feed.
+      // Never invent an install target for Desktop when its carrier cannot report one.
+      const targetVersion = explicitTarget ?? (isDesktopHost || request.desktopPreview ? null : latestVersion)
       const hasUpdate = Boolean(
         targetVersion && currentVersion
           ? compareSemver(targetVersion, currentVersion) === 1
@@ -169,7 +169,8 @@ export class ReleaseMetadataResolver {
 
       const releases = hasUpdate || !currentVersion
         ? selectReleasesBetween(mapped, currentVersion, targetVersion, {
-          channel: effectivePool === mapped ? 'prerelease' : channel,
+          channel: explicitTarget ? channel
+            : effectivePool === mapped && channel === 'stable' ? 'prerelease' : channel,
           fallbackLimit: 5,
         })
         : []
@@ -182,7 +183,7 @@ export class ReleaseMetadataResolver {
         currentVersion,
         latestVersion,
         targetVersion,
-        channel: effectivePool === mapped && latestVersion ? inferUpdateChannel(latestVersion) : channel,
+        channel: request.channel ?? (effectivePool === mapped && latestVersion ? inferUpdateChannel(latestVersion) : channel),
         hasUpdate,
         isDesktopHost,
         checkedAt,

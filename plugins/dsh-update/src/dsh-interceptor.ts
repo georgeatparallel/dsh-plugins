@@ -1,4 +1,4 @@
-import { parseSemver, type UpdateChannel } from './contracts.ts'
+import { parseSemver, readUpdateChannel, type UpdateChannel } from './contracts.ts'
 
 export const PLUGIN_ROOT_CLASS = 'dsh-upd-root'
 
@@ -43,13 +43,9 @@ export function isElementBypassed(element: Element): boolean {
  * Trigger the native click handler on an intercepted element once, bypassing our capture-phase interceptor.
  */
 export function triggerNativeControlOnce(
-  capturedElement: HTMLElement | null | undefined,
-  fallbackLookup?: () => HTMLElement | null,
+  target: HTMLElement | null | undefined,
 ): boolean {
-  const target = (capturedElement && capturedElement.isConnected ? capturedElement : null)
-    ?? fallbackLookup?.()
-    ?? null
-  if (!target) return false
+  if (!target?.isConnected) return false
   bypassedElements.add(target)
   try {
     target.click()
@@ -62,12 +58,20 @@ export function triggerNativeControlOnce(
 /**
  * Locate the live `[↓ 新版本]` button in the current document if React re-rendered it while the modal was open.
  */
-export function findLiveDesktopNewVersionButton(doc: Document | undefined = globalThis.document): HTMLElement | null {
+export function findLiveDesktopNewVersionButton(
+  doc: Document | undefined = globalThis.document,
+  captured?: HTMLElement | null,
+): HTMLElement | null {
   if (!doc) return null
+  const usable = (element: HTMLElement): boolean => element.isConnected
+    && !element.matches(':disabled')
+    && matchInterceptableTrigger(element, doc)?.kind === 'dsh-new-version'
+    && !element.closest('[hidden], [inert]')
+    && element.checkVisibility?.({ visibilityProperty: true }) !== false
+  if (captured && usable(captured)) return captured
   const candidates = doc.querySelectorAll<HTMLElement>('button, [role="button"]')
   for (const el of candidates) {
-    const match = matchInterceptableTrigger(el, doc)
-    if (match?.kind === 'dsh-new-version') return el
+    if (usable(el)) return el
   }
   return null
 }
@@ -75,12 +79,18 @@ export function findLiveDesktopNewVersionButton(doc: Document | undefined = glob
 /**
  * Read non-mutating hints exposed on `window` / `window.dshDesktop` when running inside DSH Desktop or Web.
  */
-export function readClientRuntimeHints(win: unknown = globalThis): {
+interface ClientRuntimeHints {
   clientVersion?: string
   desktopTargetVersion?: string
   channel?: UpdateChannel
   hasDesktopBridge: boolean
-} {
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined
+}
+
+export function readClientRuntimeHints(win: unknown = globalThis): ClientRuntimeHints {
   if (!win || typeof win !== 'object') return { hasDesktopBridge: false }
   const g = win as Record<string, unknown>
 
@@ -105,11 +115,13 @@ export function readClientRuntimeHints(win: unknown = globalThis): {
   }
 
   const dObj = desktop as Record<string, unknown>
+  const carrierKeys = ['updates', 'update', 'desktopUpdates', 'appUpdate'] as const
+  const hasDesktopBridge = carrierKeys.some(key => asRecord(dObj[key]) !== undefined)
   let desktopTargetVersion: string | undefined
   let channel: UpdateChannel | undefined
 
   // Safely probe read-only update carrier snapshots if exposed on `dshDesktop`.
-  for (const key of ['updates', 'update', 'desktopUpdates', 'appUpdate']) {
+  for (const key of carrierKeys) {
     const carrier = dObj[key]
     if (!carrier || typeof carrier !== 'object') continue
     const cObj = carrier as Record<string, unknown>
@@ -126,11 +138,7 @@ export function readClientRuntimeHints(win: unknown = globalThis): {
         } else if (typeof sObj.availableVersion === 'string') {
           desktopTargetVersion = parseSemver(sObj.availableVersion)?.version ?? desktopTargetVersion
         }
-        if (sObj.channel === 'prerelease' || sObj.channel === 'nightly' || sObj.channel === 'beta') {
-          channel = 'prerelease'
-        } else if (sObj.channel === 'stable') {
-          channel = 'stable'
-        }
+        channel = readUpdateChannel(sObj.channel) ?? channel
       }
     } catch {
       // Never fail if preload getter throws.
@@ -141,7 +149,35 @@ export function readClientRuntimeHints(win: unknown = globalThis): {
     ...(clientVersion ? { clientVersion } : {}),
     ...(desktopTargetVersion ? { desktopTargetVersion } : {}),
     ...(channel ? { channel } : {}),
-    hasDesktopBridge: true,
+    hasDesktopBridge,
+  }
+}
+
+/** Read the shell's public asynchronous preload without starting or changing any update. */
+export async function readDesktopUpdateHints(win: unknown = globalThis): Promise<Pick<ClientRuntimeHints, 'desktopTargetVersion' | 'channel'>> {
+  const desktop = asRecord(asRecord(win)?.dshDesktop)
+  const updates = asRecord(desktop?.updates)
+  const channels = asRecord(updates?.channels)
+  const [status, selection] = await Promise.all([
+    readBridgeSnapshot(updates, 'status'), readBridgeSnapshot(channels, 'get'),
+  ])
+  const version = status?.phase === 'available' && status.configurationError === undefined
+    && typeof status.version === 'string' ? parseSemver(status.version)?.version : undefined
+  const channel = selection?.error !== undefined || selection?.changing === true
+    ? undefined : readUpdateChannel(selection?.channel)
+  return {
+    ...(version ? { desktopTargetVersion: version } : {}),
+    ...(channel ? { channel } : {}),
+  }
+}
+
+async function readBridgeSnapshot(owner: Record<string, unknown> | undefined, method: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const read = owner?.[method]
+    return typeof read === 'function' ? asRecord(await Reflect.apply(read, owner, [])) : undefined
+  } catch {
+    // Older shells, embedded Web views, and failed IPC keep the legacy/DOM fallback.
+    return undefined
   }
 }
 
