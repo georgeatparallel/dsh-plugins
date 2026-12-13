@@ -21,8 +21,9 @@ import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useMem
 import { createPortal } from 'react-dom'
 import {
   IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular, Input, MenuGroup, MenuSurface,
-  observeStickyMenuGroups, rankByName,
+  observeStickyMenuGroups,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { rankByName } from './rank-by-name.ts'
 export { useModelCatalog, ModelCatalogStatus } from './catalog-ui.tsx'
 export type { UseModelCatalogOptions, ModelCatalogState, ModelCatalogStatusProps } from './catalog-ui.tsx'
 import type { ModelMenuChoice } from './catalog.ts'
