@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DelegationSettings } from './contracts.ts'
-import { DelegationService, type DelegationServiceDeps, type DelegationTableLike } from './service.ts'
+import { DelegationService, lookupDelegationTools, type DelegationServiceDeps, type DelegationTableLike } from './service.ts'
 import type { RecentChoice, SessionDelegation } from './storage.ts'
 import type { DelegationSessionLike } from './policy.ts'
 
@@ -396,5 +396,27 @@ describe('cold sessions', () => {
     })
     await expect(svc.updateSession('s1', true, 2)).rejects.toMatchObject({ code: 'session-locked' })
     expect(records.rows.s1).toEqual({ enabled: false, revision: 2 })
+  })
+})
+
+
+describe('live delegation tool presentation', () => {
+  it('uses the exact Agent scope, distinguishing Native, PTC and no tool', async () => {
+    const native = { id: 'native' }
+    const ptc = { id: 'ptc' }
+    const missing = { id: 'missing' }
+    const agents = new Map([native, ptc, missing].map(agent => [agent.id, agent]))
+    const tools = {
+      setRoot() {},
+      get(name: string, scope: unknown) {
+        if ((scope === native && name === 'subagent') || (scope === ptc && name === 'run_code')) return {}
+      },
+    }
+    const svc = service({ sessionStore: { get: top }, agents, tools })
+    expect(await svc.sessionStatus('native')).toMatchObject({ capable: true })
+    expect(await svc.sessionStatus('missing')).toMatchObject({ capable: false })
+    expect(await svc.sessionStatus('ptc')).toMatchObject({ capable: null, ptcUnverified: true })
+    expect(await svc.sessionStatus('cold')).not.toHaveProperty('ptcUnverified')
+    expect(lookupDelegationTools({ get: tools.get }, ptc)).toEqual({ direct: [], ptcUnverified: false })
   })
 })

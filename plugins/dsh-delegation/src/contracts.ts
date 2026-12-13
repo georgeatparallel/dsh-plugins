@@ -34,8 +34,10 @@ export interface DelegationSessionStatus {
   /** No edit is allowed once the first turn starts, or while the session is cold. */
   readonly locked: boolean
   /**
-   * Whether a live agent on this session sees a delegation tool; null when no
-   * agent is live, so a stale answer is never shown as unavailable.
+   * Whether a live agent sees a direct delegation tool. Internal PTC
+   * bindings and cold sessions are not verifiable through root lookups.
    */
   readonly capable: boolean | null
+  /** The live Agent has a PTC entry; its private bindings remain unverified. */
+  readonly ptcUnverified?: true
 }

@@ -1,5 +1,5 @@
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { deriveEventMessage, foldSurface, isAppendSurfaceEvent, type SurfaceFoldResult } from '@deepseek-ai/dsh-session/surface'
+import { deriveEventMessage, isAppendSurfaceEvent, type SessionEvent, type SurfaceFoldResult } from '@deepseek-ai/dsh-session'
+import { foldSurface } from './session-surface.ts'
 import { TOOL_SUMMARY_CHARS } from './contracts.ts'
 import type { SourceReference } from './turns.ts'
 

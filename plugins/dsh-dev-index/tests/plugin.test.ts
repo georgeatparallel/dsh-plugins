@@ -14,7 +14,7 @@ describe("creator documentation guidance", () => {
     expect(() => resolveConfig({ pagesBaseUrl: "https://example.com" } as never)).toThrow(/unknown config key/);
   });
 
-  it("contributes both tools and the official docs only to the Creator preset", () => {
+  it("keeps the RC5 step-time tool gate and docs guidance Creator-only", () => {
     let section: Section | undefined;
     let preset: string | undefined = CREATOR_PRESET_ID;
     const registrations: Registration[] = [];
@@ -78,5 +78,50 @@ describe("creator documentation guidance", () => {
     expect(CREATOR_GUIDANCE).not.toContain("curl");
     expect(CREATOR_GUIDANCE).toContain("dsh-v*");
     expect(CREATOR_GUIDANCE.length).toBeLessThan(1200);
+  });
+});
+
+
+describe("scoped RC1 tool registry", () => {
+  it("only resolves tools for the exact live Creator scope, including after preset changes", () => {
+    type Source = Parameters<NonNullable<CreatorPromptHost["tools"]["include"]>>[0];
+    let included: Source | undefined;
+    const creator = { ctx: {} as never };
+    const ordinary = { ctx: {} as never };
+    const child = { ctx: {} as never, parent: creator };
+    let creatorPreset: string = CREATOR_PRESET_ID;
+    const releases: Array<() => void | Promise<void>> = [];
+    const host: CreatorPromptHost = {
+      tools: {
+        setRoot() { /* Detect the scoped tool API without touching any root. */ },
+        register() { throw new Error("RC1 must not register globally"); },
+        include(source) {
+          included = source;
+          return () => { included = undefined; };
+        },
+      },
+      systemPrompt: { section: () => () => undefined },
+      agentPresets: {
+        composedPreset: context => context === creator.ctx ? creatorPreset : "standard",
+      },
+      effect(callback) {
+        releases.push(callback());
+        return () => undefined;
+      },
+    };
+    apply(host as never, {});
+    expect(included?.getAll(creator).map(tool => tool.name)).toEqual(["dsh_docs", "dsh_plugins"]);
+    expect(included?.get("dsh_docs", creator)?.name).toBe("dsh_docs");
+    for (const unentitled of [ordinary, child, undefined]) {
+      expect(included?.getAll(unentitled)).toEqual([]);
+      expect(included?.get("dsh_docs", unentitled)).toBeUndefined();
+      expect(included?.get("dsh_plugins", unentitled)).toBeUndefined();
+    }
+    creatorPreset = "standard";
+    expect(included?.getAll(creator)).toEqual([]);
+    creatorPreset = CREATOR_PRESET_ID;
+    expect(included?.get("dsh_plugins", creator)?.name).toBe("dsh_plugins");
+    for (const release of releases.reverse()) void release();
+    expect(included).toBeUndefined();
   });
 });

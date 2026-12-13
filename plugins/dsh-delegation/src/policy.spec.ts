@@ -88,6 +88,18 @@ describe.each([
     }
   })
 
+  it('gives PTC only conditional guidance and never claims a binding is enabled', () => {
+    const session = top('s1')
+    const text = render(context(session), lookups({
+      record: () => ({ enabled: true }),
+      ptcUnverified: () => true,
+    }))
+    expect(text).toMatch(/program SDK/)
+    expect(text).toMatch(/declared/)
+    expect(text).toMatch(/continue/)
+    expect(render(context(session), lookups({ ptcUnverified: () => true }))).toBe('')
+  })
+
   it('stays empty when no delegation tool is visible', () => {
     const session = top('s1')
     expect(render(context(session), lookups({
