@@ -102,9 +102,11 @@ export function readToolCall(props: Pick<ToolViewProps, 'phase' | 'block'>): { p
   const title = argField(args, 'title')
   const viewReady = phase !== 'preparing' || isArgsView(args) && args.complete('view')
   const view = viewReady ? argField(args, 'view') : undefined
-  // A settled result's card is its presentation meta, and a view_id string is a
-  // patch the host merges into the current card; neither is compiled from args.
-  if (typeof view !== 'string' || phase === 'result' || argField(args, 'view_id') !== undefined) return { title, view, viewReady, phase, isError }
+  // A settled result's card is its presentation meta, and a show_view view_id
+  // string is a patch the host merges into the current card; neither is compiled
+  // from args. ask_view has no view_id and always compiles its view whole.
+  const patch = block.name !== 'ask_view' && argField(args, 'view_id') !== undefined
+  if (typeof view !== 'string' || phase === 'result' || patch) return { title, view, viewReady, phase, isError }
   // A Deep View Lang string compiles here the way the host's ask_view/show_view
   // do; a blocking ask_view only returns once this card has been answered.
   const compiled = compileDeepUiLang(view, true)
