@@ -22,7 +22,7 @@ import { applyAccessEvent, sameAccessState, scopeLabel, type AccessEvent } from 
 import { SiteCatalogWatcher, siteDataDir, type NormalizedSitePayload } from './host/watcher.js'
 import { ReferenceGroupKeyStore } from './host/group-keys.js'
 import { buildPiAiProviderProfile, ensureGroupProviderRecord, type PiAiProviderProfileValue } from './host/pi-ai-profiles.js'
-import { PiAiAdapterBridge, type LlmRegistryLike } from './host/pi-ai-bridge.js'
+import { hasNativePiAiProviderApi, PiAiAdapterBridge, type LlmRegistryLike } from './host/pi-ai-bridge.js'
 import { PiAiSettingsWriter } from './host/pi-ai-settings.js'
 
 export const name = '@klarkxy/dsh-newapi'
@@ -129,7 +129,7 @@ export class NewApiRuntime {
     this.piAi = new PiAiSettingsWriter(ctx.get?.('settings' as never) as never)
     this.bridge = new PiAiAdapterBridge()
     const llm = ctx.get?.('llm' as never) as LlmRegistryLike | undefined
-    if (llm) this.bridge.attach(ctx, llm)
+    if (llm && !hasNativePiAiProviderApi()) this.bridge.attach(ctx, llm)
   }
 
   attachLlm(scopeCtx: Context): () => void {
@@ -927,7 +927,8 @@ export function apply(ctx: Context, config: { syncIntervalMinutes: number; defau
   const profile = ctx.get('profileContext') as { dir?: string } | undefined
   if (!profile?.dir) throw new Error('dsh-newapi requires a profile directory')
   const runtime = new NewApiRuntime(ctx, config, join(profile.dir, 'newapi'))
-  ctx.inject(['llm'], (child) => {
+  const adapterServices = hasNativePiAiProviderApi() ? ['llm', 'piAiProviders'] : ['llm']
+  ctx.inject(adapterServices, (child) => {
     child.effect(() => runtime.attachLlm(child), 'dsh-newapi llm adapter')
   })
   ctx.effect(() => {
