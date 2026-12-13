@@ -849,6 +849,7 @@ export function DshUpdateOverlay({
                     void controller.checkDsh({
                       targetVersionHint: modal.targetVersionHint,
                       channelHint: modal.channelHint,
+                      desktopPreview: Boolean(modal.interceptedButton),
                       forceRefresh: true,
                     })
                   } else {

@@ -117,7 +117,7 @@ export const modelPickerCss = `${modelMenuCss}
 }
 .dsh-model-picker-nativeRow {
   border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: inherit;
-  text-align: start; padding: 8px 10px; cursor: pointer;
+  width: 100%; font: inherit; text-align: start; padding: 8px 10px; cursor: pointer;
 }
 .dsh-model-picker-nativeRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-model-picker-nativeRow:disabled { cursor: default; opacity: .6; }
@@ -814,6 +814,39 @@ type ModelPickerInternalProps = ModelPickerProps & {
 }
 type ModelPickerComponentProps = FactoryComponentPropsOf<'klarkxy.model-picker'>
 
+function modelPickerStatusBanner(
+  t: (key: 'status.loading' | 'error.action' | 'action.retry', params?: Record<string, unknown>) => string,
+  status: ModelPickerProps['status'],
+  loading: boolean,
+  disabled: boolean,
+  retryLabel?: string,
+): ReactNode {
+  return status && (loading || status.error || status.warning || (status.failures?.length ?? 0) > 0)
+    ? <div className="dsh-model-picker-status" role={status.error ? 'alert' : 'status'}>
+        {loading
+          ? <div className="dsh-model-picker-statusRow" data-tone="info">
+              <span className="dsh-model-picker-statusText">{t('status.loading')}</span>
+            </div>
+          : null}
+        {status.warning
+          ? <div className="dsh-model-picker-statusRow" data-tone="warn">
+              <span className="dsh-model-picker-statusText">{status.warning}</span>
+            </div>
+          : null}
+        {status.error
+          ? <div className="dsh-model-picker-statusRow">
+              <span className="dsh-model-picker-statusText">{t('error.action', { message: status.error })}</span>
+              {status.retry ? <button type="button" className="dsh-model-picker-retry" disabled={disabled} onClick={() => status.retry?.()}>{retryLabel ?? t('action.retry')}</button> : null}
+            </div>
+          : null}
+        {(status.failures ?? []).map(failure => <div key={failure.id} className="dsh-model-picker-statusRow" data-tone="warn">
+          <span className="dsh-model-picker-statusText">{failure.name || failure.id}: {failure.message}</span>
+          {status.retry ? <button type="button" className="dsh-model-picker-retry" disabled={disabled} onClick={() => status.retry?.()}>{retryLabel ?? t('action.retry')}</button> : null}
+        </div>)}
+      </div>
+    : undefined
+}
+
 /**
  * One picker occurrence. `props` is the consumer's ModelPickerProps plus the
  * framework seats (`t`, `useFactorySlot`, injected hooks). Supports toggling
@@ -863,32 +896,7 @@ export function ModelPicker(props: ModelPickerComponentProps): ReactNode {
       ? modelMenuEffortLabel(effortRows.find(row => row.id === selectedEffort) ?? { id: selectedEffort, name: selectedEffort }, language)
       : effortRows.length > 0 ? input.defaultEffortLabel ?? t('effort.providerDefault') : undefined)
 
-  const status = input.status
-  const loading = status?.busy === true && input.choices.length === 0
-  const statusBanner = status && (loading || status.error || status.warning || (status.failures?.length ?? 0) > 0)
-    ? <div className="dsh-model-picker-status" role={status.error ? 'alert' : 'status'}>
-        {loading
-          ? <div className="dsh-model-picker-statusRow" data-tone="info">
-              <span className="dsh-model-picker-statusText">{t('status.loading')}</span>
-            </div>
-          : null}
-        {status.warning
-          ? <div className="dsh-model-picker-statusRow" data-tone="warn">
-              <span className="dsh-model-picker-statusText">{status.warning}</span>
-            </div>
-          : null}
-        {status.error
-          ? <div className="dsh-model-picker-statusRow">
-              <span className="dsh-model-picker-statusText">{t('error.action', { message: status.error })}</span>
-              {status.retry ? <button type="button" className="dsh-model-picker-retry" disabled={disabled} onClick={() => status.retry?.()}>{input.retryLabel ?? t('action.retry')}</button> : null}
-            </div>
-          : null}
-        {(status.failures ?? []).map(failure => <div key={failure.id} className="dsh-model-picker-statusRow" data-tone="warn">
-          <span className="dsh-model-picker-statusText">{failure.name || failure.id}: {failure.message}</span>
-          {status.retry ? <button type="button" className="dsh-model-picker-retry" disabled={disabled} onClick={() => status.retry?.()}>{input.retryLabel ?? t('action.retry')}</button> : null}
-        </div>)}
-      </div>
-    : undefined
+  const statusBanner = modelPickerStatusBanner(t, input.status, input.choices.length === 0 && input.status?.busy === true, disabled, input.retryLabel)
 
   const listMenuHeader = <>
     <div className="dsh-model-picker-listSwitchRow">
@@ -942,7 +950,6 @@ export function ModelPicker(props: ModelPickerComponentProps): ReactNode {
   />
 
   return <>
-    <style data-plugin="@klarkxy/dsh-model-picker">{modelPickerCss}</style>
     {prefs.viewMode === 'cards' ? (
       <PeriodicCardMenu
         locale={language}
@@ -1075,8 +1082,7 @@ export function ComposerModelSeat(props: InjectedSeatProps): ReactNode {
    * of replaying remembered effort, matching "click center = no effort".
    */
   const pickCard = (route: { provider: string; model: string }, effort: string | undefined): void => {
-    if (unroutable && route.provider === current.provider && route.model === current.model) return
-    if (current?.provider === route.provider && current.model === route.model && (current.reasoningEffort ?? undefined) === effort) return
+    if (!shouldPickCard(state, route, effort)) return
     submit({ provider: route.provider, model: route.model, reasoningEffort: effort })
   }
 
@@ -1143,6 +1149,16 @@ export function ComposerModelSeat(props: InjectedSeatProps): ReactNode {
   </span>
 }
 
+function shouldPickCard(
+  snapshot: ModelDirectoryState,
+  route: { provider: string; model: string },
+  effort: string | undefined,
+): boolean {
+  const { current } = snapshot
+  if (current?.provider !== route.provider || current.model !== route.model) return true
+  return snapshot.routable !== false && (current.reasoningEffort ?? undefined) !== effort
+}
+
 /** 0.3 supplies its own pane owner, navigation, session lock and error toast. */
 export function NativeModelCardsPane(props: Pick<ModelSelectInjected, 'available' | 'directory' | 'load' | 'select'> & {
   locked: boolean
@@ -1150,7 +1166,7 @@ export function NativeModelCardsPane(props: Pick<ModelSelectInjected, 'available
   locale?: string
   reportFailure(message: string): void
 }): ReactNode {
-  const { directory, locked, reportFailure, select, t } = props
+  const { directory, load, locked, reportFailure, select, t } = props
   const snapshot = useSyncExternalStore(
     useCallback(listener => directory.subscribe(listener), [directory]),
     useCallback(() => directory.getSnapshot(), [directory]),
@@ -1162,26 +1178,30 @@ export function NativeModelCardsPane(props: Pick<ModelSelectInjected, 'available
     useCallback(() => prefsStore.get(), [prefsStore]),
     useCallback(() => prefsStore.get(), [prefsStore]),
   )
-  useEffect(() => { if (props.available) props.load() }, [props.available, props.load])
+  const choices = useMemo(() => directoryChoices(snapshot.groups), [snapshot.groups])
+  useEffect(() => { if (props.available) load() }, [props.available, load])
   if (!props.available) return null
   const busy = snapshot.status === 'selecting' || snapshot.pending !== null
-  const choices = directoryChoices(snapshot.groups)
-  return <>
-    <style data-plugin="@klarkxy/dsh-model-picker">{modelPickerCss}</style>
-    <PeriodicCardMenu
+  const statusBanner = modelPickerStatusBanner(t, {
+    error: snapshot.error,
+    warning: snapshot.routable === false && snapshot.current !== null ? t('warning.unroutable') : undefined,
+    failures: snapshot.failures,
+    retry: load,
+  }, snapshot.status === 'loading' && choices.length === 0, locked || busy)
+  return <PeriodicCardMenu
       inline open onOpenChange={() => {}} anchor={null} locale={props.locale}
       modelLabel={t('pane.cards')} emptyLabel={t('empty.models')}
+      menuHeader={statusBanner}
       choices={choices} selected={snapshot.current ?? undefined}
       selectedEffort={snapshot.current?.reasoningEffort} disabled={locked} busy={busy}
       prefs={prefs} onPrefsChange={update => prefsStore.set(update(prefsStore.get()))}
       onPickCard={(route, reasoningEffort) => {
-        if (locked || busy) return
+        if (locked || busy || !shouldPickCard(snapshot, route, reasoningEffort)) return
         void select({ ...route, reasoningEffort }).then(result => {
           if (result !== undefined && !result.ok) reportFailure(result.error.message)
         }, error => { reportFailure(error instanceof Error ? error.message : String(error)) })
       }}
     />
-  </>
 }
 
 /** Bare-menu fallback used only if the factory never registered. */
@@ -1230,9 +1250,7 @@ function ModelMenuFallback(props: {
         </div>)}
       </div>
     : undefined
-  return <>
-    <style data-plugin="@klarkxy/dsh-model-picker">{modelPickerCss}</style>
-    <ModelMenu
+  return <ModelMenu
       locale="en"
       open={open && !props.locked}
       onOpenChange={next => {
@@ -1264,7 +1282,6 @@ function ModelMenuFallback(props: {
       listClassName="dsh-model-picker"
       className="dsh-model-picker"
     />
-  </>
 }
 
 /* --------------------------------------------------------------------------
@@ -1319,6 +1336,15 @@ export function createPreferredSelect(
 export function apply(ctx: Context): void {
   const logger = installClientPluginLogger(ctx, '@klarkxy/dsh-model-picker')
   const preference = new EffortPreference()
+
+  ctx.effect(() => {
+    if (typeof document === 'undefined') return () => {}
+    const style = document.createElement('style')
+    style.setAttribute('data-plugin', '@klarkxy/dsh-model-picker')
+    style.textContent = modelPickerCss
+    document.head.appendChild(style)
+    return () => style.remove()
+  }, 'model-picker.styles')
 
   ctx.effect(() => {
     const zh = ctx.locale?.register(NS, 'zh', dictZh)

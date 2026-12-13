@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { createElement } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -57,6 +58,34 @@ describe('shell update bridge compatibility', () => {
 })
 
 describe('dsh-update client button interception & confirmation flow', () => {
+  it('keeps an intercepted Desktop preview read-only when rechecking without a bridge or known target', async () => {
+    const call = vi.fn(async () => ({ ok: true, value: { releases: [] } }))
+    const client: ClientHostContext = {
+      connection: { rpc: { call } },
+      locale: { getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+      slots: { inject: () => () => {}, register: () => () => {} },
+    }
+    const controller = createUpdateClientController(client)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    try {
+      await act(async () => {
+        controller.openDshModal({ interceptedButton: document.createElement('button') })
+        root.render(createElement(DshUpdateOverlay, { client, controller }))
+      })
+      expect(call).toHaveBeenLastCalledWith(RPC_CHANNEL, 'dsh.check', { desktopPreview: true })
+      const recheck = [...document.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Check again')!
+      await act(async () => recheck.click())
+      expect(call).toHaveBeenLastCalledWith(RPC_CHANNEL, 'dsh.check', { desktopPreview: true, forceRefresh: true })
+    } finally {
+      await act(async () => root.unmount())
+      vi.unstubAllGlobals()
+      container.remove()
+    }
+  })
+
   it('intercepts clicking [新版本] before download starts, shows Release Logs, and triggers download ONLY on confirm', async () => {
     const rpcCalls: Array<[string, unknown]> = []
     const client: ClientHostContext = {

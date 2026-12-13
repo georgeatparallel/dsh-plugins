@@ -301,53 +301,61 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
     if (open) filterInputRef.current?.focus({ preventScroll: true })
   }, [open])
 
+  const dismissCardState = (): boolean => {
+    if (contextMenu !== null) { setContextMenu(null); return true }
+    if (editingKey !== null) {
+      editingCancelledRef.current = true
+      setEditingKey(null)
+      return true
+    }
+    if (openMenuKey !== null) { setOpenMenuKey(null); return true }
+    if (query !== '') { setQuery(''); return true }
+    return false
+  }
+
+  const onTypeKey = (event: KeyboardEvent): void => {
+    if (!openRef.current || event.defaultPrevented || event.isComposing) return
+    if (gated || editingKey !== null || contextMenu !== null) return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const target = event.target
+    // Space keeps activating focused buttons and cards; it only extends a
+    // query that is already being typed.
+    if (event.key === ' ' && (query === '' || (target instanceof Element && target.closest('button, [role]') !== null))) return
+    const editable = target instanceof Element
+      && (target.closest('input, textarea, select') !== null
+        || (target instanceof HTMLElement && target.isContentEditable))
+    if (editable) return
+    if (event.key.length === 1) {
+      event.preventDefault()
+      setQuery(prev => prev + event.key)
+      filterInputRef.current?.focus({ preventScroll: true })
+    } else if (event.key === 'Backspace' && query !== '') {
+      event.preventDefault()
+      setQuery(prev => prev.slice(0, -1))
+    }
+  }
+
   useEffect(() => {
-    if (inline || !open) return
+    if (!open) return
     const onOutside = (event: MouseEvent): void => {
       const target = event.target as Node
       // A mousedown outside the open context menu closes just the menu; only a
       // mousedown fully outside the panel closes the panel itself.
       if (contextMenu !== null && !contextMenuRef.current?.contains(target)) setContextMenu(null)
-      if (rootRef.current?.contains(target) || panelRef.current?.contains(target)) return
+      if (inline || rootRef.current?.contains(target) || panelRef.current?.contains(target)) return
       onOpenChange(false)
     }
     const onEscape = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       if (!openRef.current) return
       event.preventDefault()
-      if (contextMenu !== null) { setContextMenu(null); return }
-      if (editingKey !== null) { setEditingKey(null); return }
-      if (openMenuKey !== null) { setOpenMenuKey(null); return }
-      if (query !== '') { setQuery(''); return }
-      onOpenChange(false)
-    }
-    // Type-to-filter: printable keys from a non-editable target append to the
-    // query and focus the input (the composer textarea is editable, so its
-    // keystrokes never reach this path). Backspace trims the query.
-    const onTypeKey = (event: KeyboardEvent): void => {
-      if (!openRef.current || event.defaultPrevented || event.isComposing) return
-      if (gated || editingKey !== null || contextMenu !== null) return
-      if (event.ctrlKey || event.metaKey || event.altKey) return
-      const target = event.target
-      // Space keeps activating focused buttons and cards; it only extends a
-      // query that is already being typed.
-      if (event.key === ' ' && (query === '' || (target instanceof Element && target.closest('button, [role]') !== null))) return
-      const editable = target instanceof Element
-        && (target.closest('input, textarea, select') !== null
-          || (target instanceof HTMLElement && target.isContentEditable))
-      if (editable) return
-      if (event.key.length === 1) {
-        event.preventDefault()
-        setQuery(prev => prev + event.key)
-        filterInputRef.current?.focus({ preventScroll: true })
-      } else if (event.key === 'Backspace' && query !== '') {
-        event.preventDefault()
-        setQuery(prev => prev.slice(0, -1))
-      }
+      if (!dismissCardState()) onOpenChange(false)
     }
     document.addEventListener('mousedown', onOutside)
-    document.addEventListener('keydown', onEscape)
-    document.addEventListener('keydown', onTypeKey)
+    if (!inline) {
+      document.addEventListener('keydown', onEscape)
+      document.addEventListener('keydown', onTypeKey)
+    }
     return () => {
       document.removeEventListener('mousedown', onOutside)
       document.removeEventListener('keydown', onEscape)
@@ -512,6 +520,17 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
           } as CSSProperties}
           data-placement={panelPos?.placement}
           onClick={() => { if (openMenuKey !== null) setOpenMenuKey(null) }}
+          onKeyDown={inline ? event => {
+            if (!panelRef.current?.contains(event.target as Node) || event.defaultPrevented || event.nativeEvent.isComposing) return
+            if (event.key === 'Escape') {
+              if (!dismissCardState()) return
+              event.preventDefault()
+              event.stopPropagation()
+              filterInputRef.current?.focus({ preventScroll: true })
+            } else {
+              onTypeKey(event.nativeEvent)
+            }
+          } : undefined}
         >
           <div className="dsh-model-picker-toolbar">
             {!inline && <div className="dsh-model-picker-viewSwitch" role="group" aria-label={modelLabel}>
@@ -555,7 +574,7 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
                   } else if (event.key === 'ArrowDown') {
                     event.preventDefault()
                     gridRef.current?.querySelector<HTMLElement>('.dsh-model-picker-cardBody')?.focus()
-                  } else if (event.key === 'Escape' && query !== '') {
+                  } else if (!inline && event.key === 'Escape' && query !== '') {
                     event.preventDefault()
                     setQuery('')
                   }
@@ -840,7 +859,12 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
                           onKeyDown={event => {
                             event.stopPropagation()
                             if (event.key === 'Enter') commitAlias(card)
-                            else if (event.key === 'Escape') { editingCancelledRef.current = true; setEditingKey(null) }
+                            else if (event.key === 'Escape') {
+                              event.preventDefault()
+                              editingCancelledRef.current = true
+                              setEditingKey(null)
+                              if (inline) filterInputRef.current?.focus({ preventScroll: true })
+                            }
                           }}
                         />
                       ) : (

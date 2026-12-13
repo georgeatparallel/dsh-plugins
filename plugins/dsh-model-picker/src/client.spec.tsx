@@ -1270,6 +1270,30 @@ describe('ComposerModelSeat', () => {
 
 
 describe('native model pane compatibility', () => {
+  it('installs root-menu styles before the pane renders and removes them on disposal', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { head } = env.dom.window.document
+    const cleanups: (() => void)[] = []
+    const host = {
+      slots: { registerFactory: vi.fn() },
+      inject: vi.fn(),
+      effect: (run: () => (() => void) | undefined) => {
+        const cleanup = run()
+        if (cleanup) cleanups.push(cleanup)
+      },
+    }
+    try {
+      apply(host as never)
+      const style = head.querySelector('style[data-plugin="@klarkxy/dsh-model-picker"]')
+      expect(style?.textContent).toBe(modelPickerCss)
+    } finally {
+      for (const cleanup of cleanups.reverse()) cleanup()
+      expect(head.querySelector('style[data-plugin="@klarkxy/dsh-model-picker"]')).toBeNull()
+      await env.done(root)
+    }
+  })
+
   it('removes the legacy shadow when the 0.3 pane mounts, restores it for legacy, and cleans up', async () => {
     const registrations = new Map<string, { spec: { name: string; id?: string; key?: string }; component: (...args: never[]) => unknown }>()
     const watchers = new Map<string, () => (() => void) | undefined>()
@@ -1344,6 +1368,99 @@ describe('native model pane compatibility', () => {
       await env.click(effort)
       expect(select).not.toHaveBeenCalled()
       await act(async () => root.render(<NativeModelCardsPane {...props} locked={false} />))
+      await env.click(effort)
+      expect(select).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('dismisses local card state before letting Escape reach the host, and only filters inside the pane', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document, MouseEvent } = env.dom.window
+    const { directory } = makeDirectory({ groups: periodicGroups })
+    const hostEscape = vi.fn()
+    try {
+      await act(async () => root.render(<div onKeyDown={event => { if (event.key === 'Escape') hostEscape() }}>
+        <button type="button" id="outside">Outside pane</button>
+        <NativeModelCardsPane directory={directory as never} select={vi.fn()} available load={vi.fn()}
+          locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />
+      </div>))
+      const card = document.querySelector('[data-card-key="gemini-4-neon"]')!
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector<HTMLInputElement>('input[type="search"]')!
+      const cardMenu = () => panel.querySelector('.dsh-model-picker-cardMenu')
+
+      await act(async () => mouse(card, 'contextmenu'))
+      expect(cardMenu()).not.toBeNull()
+      await act(async () => panel.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
+      expect(cardMenu()).toBeNull()
+      await act(async () => mouse(card, 'contextmenu'))
+      await act(async () => keyDown(document.activeElement!, 'Escape'))
+      expect(cardMenu()).toBeNull()
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      const provider = card.querySelector('.dsh-model-picker-provBtn')!
+      await env.click(provider)
+      expect(provider.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => keyDown(provider, 'Escape'))
+      expect(provider.getAttribute('aria-expanded')).toBe('false')
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      await act(async () => mouse(card.querySelector('.dsh-model-picker-symbolLine')!, 'dblclick'))
+      const editor = panel.querySelector('.dsh-model-picker-shortInput')!
+      expect(editor).not.toBeNull()
+      await act(async () => keyDown(editor, 'Escape'))
+      expect(panel.querySelector('.dsh-model-picker-shortInput')).toBeNull()
+      expect(hostEscape).not.toHaveBeenCalled()
+
+      await act(async () => keyDown(document.getElementById('outside')!, 'x'))
+      expect(filter.value).toBe('')
+      await act(async () => keyDown(card.querySelector('.dsh-model-picker-cardBody')!, 'g'))
+      expect(filter.value).toBe('g')
+      expect(document.activeElement).toBe(filter)
+      await act(async () => keyDown(filter, 'Escape'))
+      expect(filter.value).toBe('')
+      expect(hostEscape).not.toHaveBeenCalled()
+      await act(async () => keyDown(filter, 'Escape'))
+      expect(hostEscape).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
+  it('shows native directory status and retries, but skips redundant and unroutable card selections', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document } = env.dom.window
+    const current = { provider: 'google', model: 'gemini-4-neon' }
+    const { directory, set } = makeDirectory({ groups: [], current: null, status: 'loading' })
+    const load = vi.fn()
+    const select = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    try {
+      await act(async () => root.render(<NativeModelCardsPane directory={directory as never} select={select}
+        available load={load} locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />))
+      const status = () => document.querySelector('.dsh-model-picker-status')?.textContent
+      expect(status()).toContain('Refreshing model list')
+      await act(async () => set({ status: 'error', error: 'offline' }))
+      expect(status()).toContain('offline')
+      await env.click(document.querySelector('.dsh-model-picker-retry')!)
+      expect(load).toHaveBeenCalledTimes(2)
+
+      await act(async () => set({
+        groups: periodicGroups, current, status: 'ready', error: null, routable: false,
+        failures: [{ id: 'missing', name: 'Missing provider', message: 'unavailable' }],
+      }))
+      expect(status()).toContain('The selected model is not in the available catalog')
+      expect(status()).toContain('Missing provider: unavailable')
+      const card = document.querySelector('[data-card-key="gemini-4-neon"]')!
+      const effort = card.querySelector('.dsh-model-picker-effortCell')!
+      await env.click(effort)
+      expect(select).not.toHaveBeenCalled()
+      await act(async () => set({ routable: true }))
+      await act(async () => keyDown(card.querySelector('.dsh-model-picker-cardBody')!, 'Enter'))
+      expect(select).not.toHaveBeenCalled()
       await env.click(effort)
       expect(select).toHaveBeenCalledOnce()
     } finally {
