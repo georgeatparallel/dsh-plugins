@@ -820,7 +820,12 @@ export function PeriodicCardMenu(props: PeriodicCardMenuProps): ReactNode {
                               role="option"
                               aria-selected={optionActive}
                               className={`dsh-model-picker-provOption${optionActive ? ' dsh-model-picker-provOptionActive' : ''}`}
-                              onClick={() => pickProvider(card, option)}
+                              onClick={event => {
+                                if (inline && event.currentTarget === event.currentTarget.ownerDocument.activeElement) {
+                                  filterInputRef.current?.focus({ preventScroll: true })
+                                }
+                                pickProvider(card, option)
+                              }}
                             >
                               <span className="dsh-model-picker-provOptionLabel">{providerCaption(option, card.routes)}</span>
                               {optionActive ? <span aria-hidden="true">✓</span> : null}

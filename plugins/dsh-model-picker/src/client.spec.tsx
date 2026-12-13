@@ -1430,6 +1430,36 @@ describe('native model pane compatibility', () => {
     }
   })
 
+  it('returns focus to the inline filter when a focused provider option is activated', async () => {
+    const env = jsdomEnv()
+    const root = mount(env.dom)
+    const { document } = env.dom.window
+    const { directory, set } = makeDirectory({ groups: periodicGroups })
+    const select = vi.fn(async () => set({ status: 'selecting' }))
+    const hostEscape = vi.fn()
+    try {
+      await act(async () => root.render(<div onKeyDown={event => { if (event.key === 'Escape') hostEscape() }}>
+        <NativeModelCardsPane directory={directory as never} select={select as never} available load={vi.fn()}
+          locked={false} t={pickerCopy('en')} reportFailure={vi.fn()} />
+      </div>))
+      const panel = document.querySelector('.dsh-model-picker-periodicInline')!
+      const filter = panel.querySelector('input[type="search"]')!
+      const card = panel.querySelector('[data-card-key="gemini-4-neon"]')!
+      await env.click(card.querySelector('.dsh-model-picker-provBtn')!)
+      const option = card.querySelector<HTMLButtonElement>('[role="option"]:last-child')!
+      option.focus()
+      expect(document.activeElement).toBe(option)
+      await env.click(option)
+      expect(select).toHaveBeenCalledOnce()
+      expect(option.isConnected).toBe(false)
+      expect(document.activeElement).toBe(filter)
+      await act(async () => keyDown(document.activeElement!, 'Escape'))
+      expect(hostEscape).toHaveBeenCalledOnce()
+    } finally {
+      await env.done(root)
+    }
+  })
+
   it('lets the browser tab between available pane controls and gives boundary tabs to the host', async () => {
     const env = jsdomEnv()
     const root = mount(env.dom)
