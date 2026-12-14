@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-web-search-manager",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Orchestrate multi-source web search (parallel RRF fusion, failover, single) and waterfall page reading in one settings page—with built-in DuckDuckGo, Jina Reader, Exa, Tavily, Linkup, Zhipu, and plugin sources—for the model's web_search and web_fetch tools.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -167,6 +167,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "f30bd9e03557d588899b1992a2f3d19f2f1d0061b88fb43a2f6b6f6d6ee9eb1d"
+    "contentHash": "9cb9f04ee5749a2b0c8e860f2ffe164d77ae6d2a829f151b0ce77dade8d8c3cf"
   }
 }

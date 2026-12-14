@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-update",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Preview GitHub Release changelogs before updating DeepSeek Harness or any installed third-party plugin, and apply updates only after explicit confirmation.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -115,6 +115,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "ff69637ac196ad2fef7f962f30cd599974d5fa3b632d7ef8fc05d77cc95d90e6"
+    "contentHash": "9bda90068c98e782a925d773f456d16dfaac10fdd5bc45f83fa088493a9b49c3"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-sidebar-layout",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Sidebar Layout: switch the right Sidebar between push, drawer overlay and body-swap layouts in the DeepSeek Harness Web GUI.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -127,6 +127,6 @@
     }
   },
   "dshRelease": {
-    "contentHash": "32fc7d5662fe37cae5c6763c08b1abd820a6f768ca9f9ff57ff05cd4b57414de"
+    "contentHash": "901c43a5ef67afb68b9a862f503ec77b09c8a71b5635ca7c196b3fdffc32f22f"
   }
 }
