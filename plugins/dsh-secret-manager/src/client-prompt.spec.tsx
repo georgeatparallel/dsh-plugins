@@ -1,5 +1,5 @@
 import { act, type ReactNode } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
@@ -28,11 +28,8 @@ function argsView(fields: Record<string, unknown>): ToolArgsView {
 
 function domFixture() {
   const dom = new JSDOM('<div id="root"></div>')
-  // jsdom lacks the legacy attachEvent/detachEvent pair React's input
   // polyfill toggles on the focused element; inert no-ops keep the polyfill
   // quiet without masking real errors.
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).attachEvent = () => {}
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).detachEvent = () => {}
   const previous = new Map<string, unknown>()
   for (const [key, value] of Object.entries({
     window: dom.window, document: dom.window.document,
@@ -119,7 +116,7 @@ describe('SecretToolView prompt window', () => {
     try {
       await render(makeView({ call }))
       const input = dom.window.document.querySelector<HTMLInputElement>('input[type="password"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'sk-secret-1' } } as never))
+      await act(async () => changeValue(input, { target: { value: 'sk-secret-1' } } as never))
       await act(async () => button('保存并允许本会话使用').click())
       const submits = call.mock.calls.filter(([endpoint]) => endpoint === 'submit')
       expect(submits).toHaveLength(1)
@@ -151,7 +148,7 @@ describe('SecretToolView prompt window', () => {
     try {
       await render(makeView({ call }))
       const input = dom.window.document.querySelector<HTMLInputElement>('input[type="password"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'dummy-entered-secret' } } as never))
+      await act(async () => changeValue(input, { target: { value: 'dummy-entered-secret' } } as never))
       await act(async () => button('拒绝请求').click())
       expect(input.value).toBe('')
       expect(dom.window.document.body.textContent).not.toContain('dummy-entered-secret')
@@ -171,12 +168,12 @@ describe('SecretToolView prompt window', () => {
     try {
       await render(makeView({ call }))
       const input = dom.window.document.querySelector<HTMLInputElement>('input[type="password"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'sk-secret-2' } } as never))
+      await act(async () => changeValue(input, { target: { value: 'sk-secret-2' } } as never))
       await act(async () => button('保存并允许本会话使用').click())
       expect(dom.window.document.body.textContent).toContain('提交失败，请重试。')
       expect(dom.window.document.body.textContent).not.toContain('leak should not surface')
       expect(input.value).toBe('')
-      await act(async () => Simulate.change(input, { target: { value: 'sk-secret-3' } } as never))
+      await act(async () => changeValue(input, { target: { value: 'sk-secret-3' } } as never))
       await act(async () => button('保存并允许本会话使用').click())
       expect(call.mock.calls.filter(([endpoint]) => endpoint === 'submit')).toHaveLength(2)
     } finally { await cleanup() }

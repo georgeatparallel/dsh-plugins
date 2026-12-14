@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { afterAll, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import { projectConversation } from './conversation.ts'
+import { unpublishedTestSession } from './session-test.ts'
+
+const fixtureCtx = new Context()
+afterAll(async () => { await fixtureCtx.fiber.dispose() })
 
 function call(session: Session, name: string, turn: number, step = 1) {
   session.append('tool/call', { callId: 'reused', name, arguments: '{}', turn, step })
@@ -10,8 +15,8 @@ function call(session: Session, name: string, turn: number, step = 1) {
 }
 
 describe('tool dispatch attribution', () => {
-  it('keeps reused IDs attached to the correct turn and step in every conversation view', () => {
-    const session = Session.create(SessionId('attribution'))
+  it('keeps reused IDs attached to the correct turn and step in every conversation view', async () => {
+    const session = await unpublishedTestSession(fixtureCtx, { id: SessionId('attribution') })
     const first = call(session, 'write_file', 1)
     const second = call(session, 'read_file', 2)
     const third = call(session, 'list_files', 2, 2)
@@ -25,8 +30,8 @@ describe('tool dispatch attribution', () => {
       .toEqual(['write_file', 'read_file', 'list_files'])
   })
 
-  it('uses the original dispatch of a replaced result after a later call reused its ID', () => {
-    const session = Session.create(SessionId('derived-attribution'))
+  it('uses the original dispatch of a replaced result after a later call reused its ID', async () => {
+    const session = await unpublishedTestSession(fixtureCtx, { id: SessionId('derived-attribution') })
     const first = call(session, 'write_file', 1)
     call(session, 'read_file', 1)
     const replacement = session.append('tool/result', {
@@ -37,8 +42,8 @@ describe('tool dispatch attribution', () => {
     expect(cut.items.find(item => item.seq === replacement.seq)?.toolName).toBe('write_file')
   })
 
-  it('does not attribute a missing dispatch to an unrelated turn or a future call', () => {
-    const session = Session.create(SessionId('missing-attribution'))
+  it('does not attribute a missing dispatch to an unrelated turn or a future call', async () => {
+    const session = await unpublishedTestSession(fixtureCtx, { id: SessionId('missing-attribution') })
     const result = session.append('tool/result', {
       turn: 1, step: 1, message: { role: 'tool', toolCallId: 'reused', content: [{ type: 'text', text: 'orphan' }] },
     }, { surfaceOp: 'append' })

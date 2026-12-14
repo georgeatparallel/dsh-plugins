@@ -2,14 +2,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { foldSurface as legacyFold } from '@deepseek-ai/dsh-session'
 import { describe, expect, it, vi } from 'vitest'
 import { foldSurface, surfaceFold } from './session-surface.ts'
 
 describe('session surface compatibility', () => {
-  it('uses the RC5 session export without looking for a store package', async () => {
+  it('uses a legacy session export without looking for a store package', async () => {
+    const legacyFold = () => ({ nodes: [], projectedMessages: new Map() })
     const resolve = vi.fn(() => { throw new Error('unexpected resolution') })
-    expect(foldSurface).toBe(legacyFold)
+    expect(typeof foldSurface).toBe('function')
     await expect(surfaceFold({ foldSurface: legacyFold }, resolve)).resolves.toBe(legacyFold)
     expect(resolve).not.toHaveBeenCalled()
   })

@@ -1,5 +1,5 @@
 import { act, type ReactNode } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
@@ -46,7 +46,7 @@ describe('Zhihu host locale subscription', () => {
       } as never)
       await act(async () => root.render(render({})))
       const key = dom.window.document.querySelector<HTMLInputElement>('input[type="password"]')!
-      await act(async () => Simulate.change(key, { target: { value: 'example-key' } } as never))
+      await act(async () => changeValue(key, { target: { value: 'example-key' } } as never))
       await act(async () => button('保存').click())
       expect(body()).toContain('已保存。')
       await switchLocale('en-US')
@@ -59,12 +59,12 @@ describe('Zhihu host locale subscription', () => {
       expect(call.mock.calls).toHaveLength(calls)
       await act(async () => button('测试').click())
       const query = dom.window.document.querySelector<HTMLInputElement>('[data-testid="zhihu-query"]')!
-      await act(async () => Simulate.change(query, { target: { value: '我的查询' } } as never))
+      await act(async () => changeValue(query, { target: { value: '我的查询' } } as never))
       await switchLocale('en')
       expect(query.value).toBe('我的查询'); expect(query.getAttribute('aria-label')).toBe('Search keywords')
       expect(call.mock.calls).toHaveLength(calls)
       const selector = dom.window.document.querySelector<HTMLSelectElement>('[aria-label="Feature to test"]')!
-      await act(async () => Simulate.change(selector, { target: { value: 'content.comments' } } as never))
+      await act(async () => changeValue(selector, { target: { value: 'content.comments' } } as never))
       await act(async () => button('Run request').click())
       expect(body()).toContain('Must be a valid HTTPS Zhihu link.')
       await switchLocale('zh')

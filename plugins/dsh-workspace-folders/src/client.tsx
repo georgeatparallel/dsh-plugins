@@ -69,7 +69,7 @@ export function FolderDialog({ workspaceId, locale, call, listDirectory, pickDir
   const [listing, setListing] = useState<Listing>()
   const [pathInput, setPathInput] = useState('')
   const [scanning, setScanning] = useState(false)
-  const alive = useRef(false), lock = useRef(false), scan = useRef<AbortController>(), lifetime = useRef<AbortController>()
+  const alive = useRef(false), lock = useRef(false), scan = useRef<AbortController | undefined>(undefined), lifetime = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     alive.current = true
     const controller = new AbortController(); lifetime.current = controller

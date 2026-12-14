@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShortcutFixedCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { NormalizedBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
@@ -159,7 +159,7 @@ describe('FixedSettings', () => {
     }
     props.query = undefined; await render()
     const search = container.querySelector('input')!
-    await act(async () => { search.value = 'no matches'; Simulate.change(search) })
+    await act(async () => { changeValue(search, { target: { value: 'no matches' } }) })
     expect(container.textContent).toContain('No matching additional shortcuts.')
   })
 

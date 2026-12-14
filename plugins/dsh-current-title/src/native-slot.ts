@@ -32,6 +32,8 @@ export interface LoaderEntry {
   options?: LoaderEntryOptions
   /** Effective loader state when the row is a real Cordis entry; test rows may omit it. */
   readonly disabled?: boolean
+  /** Waits for an in-flight initial load on a real Cordis entry. */
+  refresh?(): Promise<unknown> | unknown
 }
 
 export interface LoaderFace {
@@ -142,6 +144,12 @@ export function createNativeTitleSlot(options: {
         }
       }
       const nativeEntry = findLoaderEntry(options.loader, 'session-title-first-prompt-llm')
+      if (nativeEntry && !entryDisabled(nativeEntry)) {
+        // Loader groups start entries concurrently. A still-importing entry has
+        // no fiber for update() to dispose, but its in-flight init does not
+        // re-check disabled; refresh() joins that public load before displacing it.
+        await nativeEntry.refresh?.()
+      }
       if (nativeEntry && !entryDisabled(nativeEntry)) {
         return displaceAndRegister(
           nativeEntry,

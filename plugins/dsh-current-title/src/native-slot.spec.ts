@@ -63,6 +63,31 @@ const firstPrompt: LoaderEntry = {
 }
 
 describe('native title occupancy', () => {
+  it('joins an in-flight native entry load before disabling that row', async () => {
+    const exclusive = nativeExclusive()
+    const order: string[] = []
+    const row: LoaderEntry = {
+      ...firstPrompt,
+      options: { ...firstPrompt.options },
+      async refresh() {
+        order.push('refresh')
+        if (exclusive.occupant() === undefined) exclusive.register({ id: 'session-title-first-prompt-llm' })
+      },
+    }
+    const host = loader([row], exclusive)
+    const hostUpdate = host.update.bind(host)
+    host.update = async (id, options) => { order.push('update'); return hostUpdate(id, options) }
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    await slot.occupy(PROVIDER_ID)
+    expect(order.slice(0, 2)).toEqual(['refresh', 'update'])
+    expect(exclusive.occupant()).toBe(PROVIDER_ID)
+  })
+
   it('disables an enabled native first-prompt row before the first registration', async () => {
     const exclusive = nativeExclusive()
     const host = loader([{ ...firstPrompt, options: { ...firstPrompt.options } }], exclusive)

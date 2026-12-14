@@ -10,6 +10,7 @@
  * Adapted from `herenfor/dsh-runtime-tuning` (MIT License).
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { PluginLogger } from '@klarkxy/dsh-plugin-kit/logger'
 import {
   MAX_SIDEBAR_URL_LENGTH,
@@ -113,6 +114,10 @@ export function validateSidebarArgs(raw: unknown): ValidatedSidebarArgs {
     throw new Error('arguments must be an object')
   }
   const rec = raw as Record<string, unknown>
+  const unknownKeys = Object.keys(rec).filter(key => !['path', 'url', 'line', 'destination'].includes(key))
+  if (unknownKeys.length > 0) {
+    throw new Error(`unknown argument${unknownKeys.length === 1 ? '' : 's'}: ${unknownKeys.join(', ')}`)
+  }
   const hasPath = rec.path !== undefined
   const hasUrl = rec.url !== undefined
   if (hasPath === hasUrl) {
@@ -210,9 +215,11 @@ export async function executeOpenSidebar(
   }
 }
 
-/** Build the raw JSON-Schema tool definition expected by `ctx.tools.register`. */
-export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): Record<string, unknown> {
-  return {
+export type SidebarOpenToolDefinition = ToolDefinition & { readonly hostEffect: 'read-only' }
+
+/** Build the typed tool definition expected by `ctx.tools.register`. */
+export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): SidebarOpenToolDefinition {
+  const definition = defineTool({
     name: SIDEBAR_OPEN_TOOL,
     description: "Open an existing file (HTML, Markdown, code, image, PDF, Office, CSV/TSV) or an HTTP(S) URL in the user's right sidebar preview immediately.",
     guidance: {
@@ -220,59 +227,62 @@ export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): Record<s
       text: SIDEBAR_OPEN_PROMPT,
     },
     parameters: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        path: {
-          type: 'string',
-          description: 'Path to an existing regular file. Relative paths resolve from the session working directory.',
-        },
-        url: {
-          type: 'string',
-          description: 'Explicit http:// or https:// URL to open in the sidebar browser tab.',
-        },
-        line: {
-          type: 'integer',
-          description: 'Optional 1-based line number for text, code, or Markdown files.',
-        },
-        destination: {
-          type: 'string',
-          enum: ['sidebar', 'float'],
-          description: 'Placement for files: docked "sidebar" (default) or "float" floating panel.',
-        },
+      path: {
+        type: 'string',
+        description: 'Path to an existing regular file. Relative paths resolve from the session working directory.',
+      },
+      url: {
+        type: 'string',
+        description: 'Explicit http:// or https:// URL to open in the sidebar browser tab.',
+      },
+      line: {
+        type: 'integer',
+        description: 'Optional 1-based line number for text, code, or Markdown files.',
+      },
+      destination: {
+        type: 'string',
+        enum: ['sidebar', 'float'],
+        description: 'Placement for files: docked "sidebar" (default) or "float" floating panel.',
       },
     },
     timeoutMs: 10_000,
-    hostEffect: 'read-only' as const,
     isConcurrencySafe: () => true,
     output: {
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['kind', 'openedAt'],
         properties: {
-          kind: { type: 'string', enum: ['file', 'url'] },
+          kind: { type: 'string', enum: ['file', 'url'], required: true },
           path: { type: 'string' },
           absolutePath: { type: 'string' },
           url: { type: 'string' },
           line: { type: 'integer' },
           destination: { type: 'string', enum: ['sidebar', 'float'] },
-          openedAt: { type: 'integer' },
+          openedAt: { type: 'integer', required: true },
         },
       },
-      render: (_args: unknown, value: SidebarOpenPayload) => [{ type: 'text', text: formatOpenSidebarResult(value) }],
-      presentationMeta: (_args: unknown, value: SidebarOpenPayload): SidebarOpenPresentationMeta => ({
+      render: (_args, value) => [{ type: 'text', text: formatOpenSidebarResult(value) }],
+      presentationMeta: (_args, value) => ({
         tool: SIDEBAR_OPEN_TOOL,
-        ...value,
+        kind: value.kind,
+        openedAt: value.openedAt,
+        ...value.path !== undefined ? { path: value.path } : {},
+        ...value.absolutePath !== undefined ? { absolutePath: value.absolutePath } : {},
+        ...value.url !== undefined ? { url: value.url } : {},
+        ...value.line !== undefined ? { line: value.line } : {},
+        ...value.destination !== undefined ? { destination: value.destination } : {},
       }),
     },
-    execute: (args: unknown, exec?: SidebarToolExecLike | undefined) => executeOpenSidebar(args, exec, deps),
-  }
+    execute: (args, exec) => executeOpenSidebar(args, exec, deps),
+  })
+  // Attach after defineTool: the standard host drops unknown options, while
+  // the thread-management host records this field before deciding retry safety.
+  return { ...definition, hostEffect: 'read-only' }
 }
 
 interface HostServicesFace {
   tools: {
-    register(definition: Record<string, unknown>): () => void
+    register(definition: ToolDefinition): () => void
   }
   fs: HostFsServiceLike
   workingDirectory?: WorkingDirectoryServiceLike | undefined

@@ -88,18 +88,6 @@ const STANDARD_ROSTER = [
   ["tool-plugin-market", "@deepseek-ai/dsh-plugin-market/tools"],
 ];
 
-/** Upgrade rows renamed or added after the repository's 0.2 development baseline. */
-function targetRoster(rows) {
-  const upgraded = rows.map(([id, name]) => id === "tool-office" && name === "@deepseek-ai/dsh-tool-office"
-    ? ["tool-document", "@deepseek-ai/dsh-tool-document"]
-    : [id, name]);
-  if (!upgraded.some(([id]) => id === "tool-cordis")) {
-    const index = upgraded.findIndex(([id]) => id === "tool-web");
-    upgraded.splice(index + 1, 0, ["tool-cordis", "@deepseek-ai/dsh-tool-cordis"]);
-  }
-  return upgraded;
-}
-
 /** Read one `key: |-` block scalar with its indentation removed. */
 function blockScalar(source, key) {
   const lines = source.split("\n");
@@ -269,7 +257,7 @@ test("tool roster matches the target host apart from retained disabled entries",
   // preset down. A host pinned before that removal still declares the row.
   const dropped = new Set(['tool-subagent-list-agents']);
   const ours = roster(patch).filter(([id]) => !retained.has(id));
-  const theirs = targetRoster(roster(host)).filter(([id]) => !retained.has(id) && !dropped.has(id));
+  const theirs = roster(host).filter(([id]) => !retained.has(id) && !dropped.has(id));
   assert.deepEqual(ours, theirs);
   assert.equal(JSON.parse(readFileSync(new URL(hostManifest), 'utf8')).version, manifest.devDependencies['@deepseek-ai/dsh']);
 });
@@ -344,12 +332,12 @@ test("package manifest follows the repository release conventions", () => {
     client: { platform: "web", inject: ["@deepseek-ai/dsh-client-locale"] },
   });
   const expectedDev = {
-    '@deepseek-ai/dsh-agent': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-agent-preset-registry': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-llm': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-session': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-system-prompt': '0.2.2-rc.5',
-    '@deepseek-ai/schemastery': '3.19.0',
+    '@deepseek-ai/dsh-agent': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-agent-preset-registry': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-llm': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-session': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-system-prompt': '0.3.0-rc.1',
+    '@deepseek-ai/schemastery': '3.20.0',
   };
   for (const [dependency, version] of Object.entries(expectedDev)) {
     assert.ok(manifest.peerDependencies[dependency]?.startsWith(">="), dependency);

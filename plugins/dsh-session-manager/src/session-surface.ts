@@ -11,7 +11,8 @@ const sessionManifest = '@deepseek-ai/dsh-session/package.json'
 const queryManifest = '@deepseek-ai/dsh-session-query/package.json'
 
 function readVersion(url: string): string {
-  return (JSON.parse(readFileSync(new URL(url), 'utf8')) as { version: string }).version
+  const file = url.startsWith('file:') ? new URL(url) : url
+  return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version
 }
 
 /** RC5 exports the pure fold at the session root; 0.3 moves it to the host's store. */
@@ -43,4 +44,5 @@ export async function surfaceFold(
   return store.foldSurface
 }
 
-export const foldSurface = await surfaceFold(session as SurfaceHost, specifier => import.meta.resolve(specifier))
+const requireSelf = createRequire(import.meta.url)
+export const foldSurface = await surfaceFold(session as SurfaceHost, specifier => requireSelf.resolve(specifier))

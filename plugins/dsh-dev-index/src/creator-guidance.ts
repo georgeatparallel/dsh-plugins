@@ -1,6 +1,8 @@
 export const OFFICIAL_LLMS_TXT = "https://deepseek-harness.github.io/deepseek-harness/llms.txt";
 export const OFFICIAL_REPOSITORY = "https://github.com/deepseek-ai/deepseek-harness";
 
+export const CREATOR_GUIDANCE_SECTION = "dsh-dev-index.creator-docs";
+
 export const CREATOR_GUIDANCE = [
   "When developing or debugging DSH plugins or agent presets:",
   `- Verify APIs in official docs via dsh_docs action search on ${OFFICIAL_LLMS_TXT} (indexes titles, categories, and paths), then action fetch by id. Use dsh_docs exclusively for official docs and report any retrieval errors rather than guessing APIs.`,

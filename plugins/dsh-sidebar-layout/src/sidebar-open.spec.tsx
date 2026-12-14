@@ -75,6 +75,7 @@ describe('open_sidebar host validation and execution', () => {
       { path: 'a.md', line: 0 },
       { path: 'a.md', line: 1.5 },
       { path: 'a.md', destination: 'window' },
+      { path: 'a.md', unexpected: true },
       { url: 'localhost:3000' },
       { url: 'file:///etc/passwd' },
       { url: 'https://user:secret@example.com/' },
@@ -133,6 +134,7 @@ describe('open_sidebar host validation and execution', () => {
     const def = createSidebarOpenToolDefinition(deps)
     expect(def.name).toBe(SIDEBAR_OPEN_TOOL)
     expect(def.guidance).toEqual({ order: 'DELIVERABLE_FILE_REFERENCES', text: SIDEBAR_OPEN_PROMPT })
+    expect((def as { hostEffect?: string }).hostEffect).toBe('read-only')
     const output = def.output as { presentationMeta: (args: unknown, value: unknown) => unknown }
     expect(output.presentationMeta({}, fileResult)).toEqual({ tool: SIDEBAR_OPEN_TOOL, ...fileResult })
   })

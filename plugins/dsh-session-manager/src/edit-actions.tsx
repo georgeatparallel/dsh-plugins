@@ -26,8 +26,8 @@ export function EditActions(props: {
   const [mediaChanged, setMediaChanged] = useState(false)
   const [locked, setLocked] = useState(false)
   const [failure, setFailure] = useState<OperationFailure>()
-  const preview = useRef<EditPrepareValue>()
-  const submission = useRef<EditSubmission>()
+  const preview = useRef<EditPrepareValue | undefined>(undefined)
+  const submission = useRef<EditSubmission | undefined>(undefined)
   const signal = useRef(new AbortController())
   useEffect(() => {
     const controller = new AbortController()

@@ -1,7 +1,6 @@
-import { Service, type Context } from '@deepseek-ai/cordis'
-import { Remote } from '@deepseek-ai/dsh-typert-protocol'
+import type { Context } from '@deepseek-ai/cordis'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { ModelSettingsChangesIdentity } from './contracts.ts'
-import { cordisRoot } from './cordis-root.ts'
 import { MODEL_SETTINGS_CHANGED_EVENT, type ModelSettingsChange } from './model-settings.ts'
 import { parseModelSettingsChangeFrame, type ModelSettingsChangeFrame } from './model-settings-client.ts'
 
@@ -62,29 +61,13 @@ export async function* watchModelSettingsChanges(events: ChangeEvents, signal: A
   }
 }
 
-interface InvocationAccessorRoot {
-  reflect: { props: Record<string, { type?: string } | undefined> }
-  accessor(name: string, options: { get(): undefined }): unknown
-}
-
-/* The 0.2 protocol package reads the removed ctx.root property while binding;
- * keep the small service binding here so one artifact runs on cordis 4.1 and 4.2. */
-function provideInvocationAccessor(ctx: Context): void {
-  const root = cordisRoot<InvocationAccessorRoot>(ctx)
-  if (Object.hasOwn(root.reflect.props, 'invocation')) return
-  root.accessor('invocation', { get: () => undefined })
-}
-
 /** One owner's invalidation stream, registered on the calling plugin fiber.
  * Nothing here is stored in a module-level singleton. */
-export class ModelSettingsChangesController extends Service {
-  readonly typertRemote: { readonly service: ModelSettingsChangesController; readonly serviceKey: string; readonly namespace: string }
+export class ModelSettingsChangesController extends TypertRemoteService {
   private readonly lifetime = new AbortController()
   private readonly ownerNs: string | undefined
   constructor(ctx: Context, identity: ModelSettingsChangesIdentity, ownerNs?: string) {
-    super(ctx, identity.service)
-    provideInvocationAccessor(ctx)
-    this.typertRemote = Object.freeze({ service: this, serviceKey: this.name, namespace: identity.namespace })
+    super(ctx, identity.service, { namespace: identity.namespace })
     this.ownerNs = ownerNs
     ctx.effect(() => () => { this.lifetime.abort(new Error('Model settings sync owner unloaded')) })
   }

@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { afterAll, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, createUnpublishedSession, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId, SessionLogOffset, type Session } from '@deepseek-ai/dsh-session'
 import { checkedAnswer, replyAnswers } from './answers.ts'
 import { createRpc } from './index.ts'
 import type { ReplySnapshot } from './runtime.ts'
 import type { PendingView, ViewNode } from './contracts.ts'
 import { answerText, legacyAnswer } from './answer-text.ts'
+
+const fixtureCtx = new Context()
+new MemorySessionDataService(fixtureCtx)
+afterAll(async () => { await fixtureCtx.fiber.dispose() })
 
 const view: ViewNode = { type: 'stack', children: [
   { type: 'number', id: 'price', label: '单价', value: 4 },
@@ -21,7 +27,7 @@ function fromSources(sources: unknown[], kind = 'user'): ReplySnapshot {
 describe('durable card answers', () => {
   it('round-trips checked values with the same real Session user message', async () => {
     const id = SessionId('deep-view-durable')
-    const session = Session.create(id)
+    const session = await createUnpublishedSession(fixtureCtx, { id })
     const events: ReturnType<Session['append']>[] = []
     const agent = { id, session, followup: (message: Parameters<Session['append']>[1]) => {
       events.push(session.append('user/message', message as never, { surfaceOp: 'append' }))
@@ -33,7 +39,13 @@ describe('durable card answers', () => {
     const rpc = createRpc(host as never, pending)
     expect(await rpc('reply', { sessionId: id, viewId: 'v1', action: 'result', values: savedAnswer.values }, new AbortController().signal)).toMatchObject({ ok: true })
     // Restore through the Host's validation, as a cold-opened persisted session.
-    const restored = Session.fromRestore(id, JSON.parse(JSON.stringify(events)), session.header, SessionLogOffset(0), 'detached')
+    const restored = replaySessionFixture(fixtureCtx, {
+      id,
+      events: JSON.parse(JSON.stringify(events)),
+      header: session.header,
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'detached',
+    })
     const [message] = restored.deriveMessages()
     expect(message.content).toEqual([{ type: 'text', text: '订单\n确认结果\n单价=6; 数量=2' }])
     expect(message.source).toMatchObject({ kind: 'user', deepView: { owner: 'dsh-deep-view', version: 1, answer: savedAnswer } })

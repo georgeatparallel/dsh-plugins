@@ -188,20 +188,40 @@ function memoryLlm() {
     },
   }
 }
+function memoryPiAiProviders(llm: ReturnType<typeof memoryLlm>) {
+  return {
+    register(id: string, profile: { displayName?: string }) {
+      const commit = (next: { displayName?: string }) => {
+        llm.routes.set(id, {
+          id,
+          name: next.displayName ?? id,
+          adapter: { providerInfo: () => ({ id, name: next.displayName ?? id }) },
+        })
+      }
+      commit(profile)
+      return Object.assign(() => { llm.routes.delete(id) }, {
+        replace(next: { displayName?: string }) { commit(next) },
+      })
+    },
+  }
+}
 async function setup(settings: ReturnType<typeof memorySettings>, site = siteRow(), includeLlm = true) {
   const credentials = memoryCredentials()
   const llm = includeLlm ? memoryLlm() : undefined
+  const piAiProviders = llm ? memoryPiAiProviders(llm) : undefined
   const ctx = {
     credentials,
     get(name: string) {
       if (name === 'settings') return settings
       if (name === 'llm') return llm
       if (name === 'credentials') return credentials
+      if (name === 'piAiProviders') return piAiProviders
       return undefined
     },
     logger: { warn() {} },
   }
   const runtime = new NewApiRuntime(ctx as never, options, await mkdtemp(join(tmpdir(), 'newapi-groups-')))
+  runtime.attachLlm(ctx as never)
   runtime.state.sites.push(site)
   runtime.catalogs.set(site.id, catalog(site.id))
   await runtime.secrets.writePat(site.id, 'nap_test_secret')
@@ -580,6 +600,7 @@ describe('runtime group provider flows', () => {
     await runtime.setModelMeta('site-a', 'model-a', { contextWindow: 12345 })
     expect(profileB()).toEqual(onlineProfileB)
     const offline = new NewApiRuntime(ctx as never, options, runtime.stateDir)
+    offline.attachLlm(ctx as never)
     await offline.load()
     const restoredB = offline.catalogs.get('site-a')?.models.find(row => row.bareModel === 'model-b')
     expect(JSON.parse(JSON.stringify(restoredB))).toEqual(catalogB())
@@ -686,7 +707,7 @@ describe('runtime group provider flows', () => {
 })
 
 describe('provider and plugin lifecycle cleanup regressions', () => {
-  async function bootCordisHarness(seedLegacyProviders: Record<string, unknown> = {}) {
+  async function bootCordisHarness(seedLegacyProviders: Record<string, unknown> = {}, piAiProviders: Record<string, unknown> = {}) {
     const settings = memorySettings()
     Object.assign(settings.user.providers, seedLegacyProviders)
     const credentials = memoryCredentials()
@@ -703,6 +724,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
       ;(root as unknown as { set(name: string, value: unknown): void }).set(svc, impl)
     }
     root.plugin(LlmPlugin)
+    root.plugin(PiAiPlugin as never, { providers: piAiProviders })
     await new Promise(resolve => setTimeout(resolve, 30))
     return { root, settings, credentials, profileDir }
   }
@@ -712,6 +734,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, settings, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -740,6 +763,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
       'newapi-old-site-cheap': legacyOrphan,
     })
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     site.groupProviders.vip = {
       group: 'vip', providerId: 'newapi-site-a-vip', credentialRef: 'NEWAPI_SITE_A_VIP',
@@ -761,6 +785,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -801,6 +826,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -823,6 +849,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, settings, profileDir } = await bootCordisHarness()
     const seed = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    seed.attachLlm(root as never)
     const site = siteRow()
     seed.state.sites.push(site)
     seed.catalogs.set(site.id, catalog(site.id))
@@ -847,16 +874,15 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
   it('coexists with host llm-pi-ai built-in keys and keeps host routes untouched on dispose', async () => {
     const remote = fakeNewApi()
     vi.stubGlobal('fetch', remote.fetchImpl)
-    const { root, credentials, profileDir } = await bootCordisHarness()
-    credentials.refs.set('OPENAI_API_KEY', 'sk-host-openai-secret')
-    root.plugin(PiAiPlugin as never, {
-      providers: {
-        openai: { displayName: 'OpenAI', apiKeyEnv: 'OPENAI_API_KEY' },
-      },
+    const { root, credentials, profileDir } = await bootCordisHarness({}, {
+      openai: { displayName: 'OpenAI', apiKeyEnv: 'OPENAI_API_KEY' },
     })
+    credentials.refs.set('OPENAI_API_KEY', 'sk-host-openai-secret')
     await new Promise(resolve => setTimeout(resolve, 30))
 
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -876,6 +902,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -916,6 +943,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -958,6 +986,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
       },
     })
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -998,6 +1027,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -1035,6 +1065,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))
@@ -1073,6 +1104,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id, ['vip', 'cheap']))
@@ -1121,6 +1153,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
       const { root, credentials, profileDir } = await bootCordisHarness()
       const stateDir = join(profileDir, 'newapi')
       const runtime = new NewApiRuntime(root as never, options, stateDir)
+      runtime.attachLlm(root as never)
       const site = siteRow()
       runtime.state.sites.push(site)
       runtime.catalogs.set(site.id, catalog(site.id))
@@ -1168,6 +1201,8 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
       expect(remote.state.createCount).toBe(1)
 
       const restarted = new NewApiRuntime(root as never, options, stateDir)
+
+      restarted.attachLlm(root as never)
       await restarted.load()
       restarted.catalogs.set('site-a', catalog('site-a'))
       await restarted.reconcileSiteProfiles(restarted.state.sites[0])
@@ -1182,6 +1217,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const { root, credentials, profileDir } = await bootCordisHarness()
     const runtime = new NewApiRuntime(root as never, options, join(profileDir, 'newapi'))
+    runtime.attachLlm(root as never)
     const site = siteRow()
     runtime.state.sites.push(site)
     runtime.catalogs.set(site.id, catalog(site.id))

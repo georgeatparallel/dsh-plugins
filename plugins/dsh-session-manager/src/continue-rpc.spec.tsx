@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Query from '@deepseek-ai/dsh-session-query'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ import { ContinueGhost } from './presence-panel.tsx'
 import { PresenceSettingsStore } from './presence-settings.ts'
 import { registerSessionManagerRpc } from './rpc.ts'
 import type { PresenceModelHost } from './welcome-back.ts'
+import { liveTestSession, mountTestSessionStack } from './session-test.ts'
 
 function settings() {
   return new PresenceSettingsStore({
@@ -90,9 +91,9 @@ async function withContinuation(
   } })
   let stop = () => {}
   try {
-    await ctx.plugin(Sessions)
+    await mountTestSessionStack(ctx)
     await ctx.plugin(Query, [])
-    const session = ctx.sessions.create(SessionId('rpc-continue'), { meta: { cwd: resolve('fixture') } })
+    const session = await liveTestSession(ctx, SessionId('rpc-continue'), { cwd: resolve('fixture') })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', {
       id: MessageId('u'), role: 'user', source: { kind: 'user' } as never, content: [{ type: 'text', text: 'Verify the repair' }],

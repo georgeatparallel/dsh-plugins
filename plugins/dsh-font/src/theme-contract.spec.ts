@@ -23,7 +23,7 @@ const bundle = readFileSync(join(dirname(require.resolve('@deepseek-ai/dsh-clien
 let definition: { factory: (require: (id: string) => unknown) => { ThemeRuntime: ThemeRuntimeCtor } } | undefined
 runInNewContext(bundle, { window: { __ModuleLoader__: { load(value: typeof definition) { definition = value } } } })
 const { ThemeRuntime } = definition!.factory((id: string) => {
-  if (['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-store'].includes(id)) return {}
+  if (['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives', '@deepseek-ai/dsh-client-ui-primitives/client', '@deepseek-ai/dsh-client-store'].includes(id)) return {}
   throw new Error(`unexpected host module: ${id}`)
 })
 

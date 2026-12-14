@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
 import { SubagentModelsPage } from './client.tsx'
@@ -36,7 +36,7 @@ describe('subagent settings locale', () => {
     const api = { getCast: vi.fn(async () => state), modelCatalog: vi.fn(async () => ({ groups: [] })), subscribeChanges: (fn: () => void) => { changed = fn; return () => {} } }
     await act(async () => root.render(<SubagentModelsPage locale={locale} api={api} />))
     const input = dom.window.document.querySelector<HTMLInputElement>('.cast-row-tendency input')!
-    await act(async () => Simulate.change(input, { target: { value: 'Local draft' } }))
+    await act(async () => changeValue(input, { target: { value: 'Local draft' } }))
     await act(async () => { active = 'zh-CN'; listeners.forEach(fn => fn()) })
     expect(input.value).toBe('Local draft')
     expect(dom.window.document.body.textContent).toContain('思考强度用于新建子代理')

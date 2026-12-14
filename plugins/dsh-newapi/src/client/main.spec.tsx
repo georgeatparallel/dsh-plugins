@@ -1,5 +1,5 @@
 import { act, type ReactNode } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'vitest'
@@ -49,8 +49,6 @@ function visibleText(document: Document): string {
 
 function domFixture() {
   const dom = new JSDOM('<div id="root"></div>')
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).attachEvent = () => {}
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).detachEvent = () => {}
   const previous = new Map<string, unknown>()
   for (const [key, value] of Object.entries({
     window: dom.window, document: dom.window.document,
@@ -242,7 +240,7 @@ describe('New API settings page', () => {
       expect(dom.window.document.querySelector('[data-model="model-1"]')).toBeNull()
       expect(dom.window.document.body.textContent).toContain(`展开目录（${models.length}）`)
       const filter = dom.window.document.querySelector<HTMLInputElement>('[data-testid="newapi-model-filter-lab"] input')!
-      await act(async () => Simulate.change(filter, { target: { value: 'model-9' } } as never))
+      await act(async () => changeValue(filter, { target: { value: 'model-9' } } as never))
       const match = dom.window.document.querySelector('[data-model="model-9"]')
       expect(match).not.toBeNull()
       expect(match?.querySelector('.newapi-caps')).toBeNull()
@@ -254,7 +252,7 @@ describe('New API settings page', () => {
       expect(match?.textContent).toContain('上下文窗口')
       expect(match?.textContent).toContain('保存能力')
       expect(dom.window.document.querySelector('[data-model="model-1"]')).toBeNull()
-      await act(async () => Simulate.change(filter, { target: { value: '' } } as never))
+      await act(async () => changeValue(filter, { target: { value: '' } } as never))
       await act(async () => button(`展开目录（${models.length}）`).click())
       expect(dom.window.document.querySelector('[data-model="model-1"]')).not.toBeNull()
       await act(async () => button('收起目录').click())
