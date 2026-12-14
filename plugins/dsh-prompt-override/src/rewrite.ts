@@ -1,5 +1,5 @@
 import type { AssembledSection, PromptPresentation } from '@deepseek-ai/dsh-system-prompt'
-import { CORE_CONTRACT, CORE_SECTION, DEV_CONTEXT_SECTIONS, DSH_SELF_MARKER, TOOL_APPENDS, TOOL_REWRITES } from './texts.ts'
+import { CORE_CONTRACT, CORE_SECTION, CORE_SECTION_ORDER, DEV_CONTEXT_SECTIONS, DSH_SELF_MARKER, TOOL_APPENDS, TOOL_REWRITES } from './texts.ts'
 
 /** How to treat DSH's own development sections. */
 export type DevContextMode = 'auto' | 'keep' | 'drop'
@@ -24,9 +24,18 @@ const IDENTITY = 'harness:identity'
 /** Preset ids whose sessions work on DSH itself and keep the dev sections. */
 const DSH_SELF_PRESETS: ReadonlySet<string> = new Set(['cordis'])
 
-/** A replacement section never interpolates: our text and user text are literal. */
-function literal(name: string, text: string): AssembledSection {
-  return { name, text, interpolate: false }
+/**
+ * A section carrying its placement. Hosts since 0.3.0 persist each admitted
+ * section's `order` into the committed system message and reject the whole
+ * turn when it is missing; the compile baseline predates that field, so the
+ * intersection keeps created sections assignable under both type surfaces.
+ * Older hosts never read `order` off waterfall sections.
+ */
+type OrderedSection = AssembledSection & { order: number }
+
+/** A created section never interpolates: the contract and user text are literal. */
+function literal(name: string, order: number, text: string): OrderedSection {
+  return { name, order, text, interpolate: false }
 }
 
 /** Minimal agent shape the auto dev-context check reads; the host fills this. */
@@ -89,7 +98,7 @@ export function rewriteSections(presentation: PromptPresentation, settings: Rewr
     if (!userDeclared && dropDev && DEV_CONTEXT_SECTIONS.includes(section.name)) continue
     const rewrite = settings.tools && !userDeclared ? TOOL_REWRITES[section.name] : undefined
     if (rewrite !== undefined && has(section.name)) {
-      out.push(literal(section.name, rewrite(has)))
+      out.push({ ...section, text: rewrite(has), interpolate: false })
       continue
     }
     const extra = settings.tools && !userDeclared ? TOOL_APPENDS[section.name] : undefined
@@ -103,7 +112,7 @@ export function rewriteSections(presentation: PromptPresentation, settings: Rewr
   const core = settings.coreText ?? CORE_CONTRACT
   if (settings.core && core.trim() !== '' && !out.some(s => s.name === CORE_SECTION)) {
     const anchor = Math.max(out.findIndex(s => s.name === PERSONA), out.findIndex(s => s.name === IDENTITY))
-    out.splice(anchor + 1, 0, literal(CORE_SECTION, core))
+    out.splice(anchor + 1, 0, literal(CORE_SECTION, CORE_SECTION_ORDER, core))
   }
 
   for (const [name, text] of Object.entries(settings.sections)) {
@@ -115,7 +124,7 @@ export function rewriteSections(presentation: PromptPresentation, settings: Rewr
     // A non-null replacement only lands on a non-empty section: this can never
     // un-hide a tool the assembling scope cannot see.
     if (index < 0 || out[index]!.text.trim() === '') continue
-    out[index] = literal(name, text)
+    out[index] = { ...out[index]!, text, interpolate: false }
   }
 
   return { ...presentation, sections: out }
