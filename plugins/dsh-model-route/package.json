@@ -42,6 +42,7 @@
     "lib",
     "README.md",
     "README.en.md",
+    "NOTICE.md",
     "LICENSE"
   ],
   "scripts": {
