@@ -68,7 +68,7 @@ function alignmentScore(name: string, query: string): number | undefined {
  * @returns the matching items: prefix hits first, then by alignment score,
  * then in source order. The input list itself for an empty query.
  */
-export function rankByName<T extends { readonly name: string; readonly label?: string }>(
+export function rankByName<T extends { readonly name: string; readonly label?: string | undefined }>(
   items: readonly T[],
   rawQuery: string,
 ): readonly T[] {

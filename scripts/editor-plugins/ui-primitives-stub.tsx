@@ -337,16 +337,6 @@ export function MenuGroup({ label, children }: { label: string; children?: React
 
 export function observeStickyMenuGroups(_viewport: HTMLElement): () => void { return () => {} }
 
-/** rankByName double: empty query returns the input; otherwise a substring match
- * on name or label. The real subsequence ranking is verified by the host suite. */
-export function rankByName<T extends { readonly name: string; readonly label?: string }>(
-  items: readonly T[], rawQuery: string,
-): readonly T[] {
-  const needle = rawQuery.trim().toLowerCase()
-  if (!needle) return items
-  return items.filter(item => item.name.toLowerCase().includes(needle) || item.label?.toLowerCase().includes(needle))
-}
-
 function menuEntries(entries: readonly MenuEntry[], onSelect?: (id: string) => void): React.ReactNode {
   return entries.map(entry => {
     if ('type' in entry && entry.type === 'separator') return h('hr', { key: entry.id, 'aria-hidden': 'true' })
@@ -531,7 +521,7 @@ const known = new Set([
   'IconDataOutlineRegular', 'IconDataOutlineMedium', 'IconPanelLeftOutlineRegular', 'IconWarningOutlineRegular',
   'useAnchoredMaxHeight',
   'useDismissOnOutsidePointer', 'useModalLayer', 'modalSelector', 'closeTopModal', 'isBehindModal',
-  'observeStickyMenuGroups', 'rankByName', 'Toast', 'FileTypeIcon',
+  'observeStickyMenuGroups', 'Toast', 'FileTypeIcon',
 ])
 
 export function assertKnownPrimitive(name: string): void {
