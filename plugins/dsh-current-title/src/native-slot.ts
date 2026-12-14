@@ -21,7 +21,7 @@ export interface SessionTitleServiceLike {
 export interface LoaderEntryOptions {
   id?: string
   name?: string
-  disabled?: boolean | null
+  disabled?: boolean | null | { __jsExpr?: unknown }
   config?: unknown
   inject?: unknown
   group?: boolean | null
@@ -30,6 +30,8 @@ export interface LoaderEntryOptions {
 export interface LoaderEntry {
   id: string
   options?: LoaderEntryOptions
+  /** Effective loader state when the row is a real Cordis entry; test rows may omit it. */
+  readonly disabled?: boolean
 }
 
 export interface LoaderFace {
@@ -53,7 +55,7 @@ function entryName(entry: LoaderEntry): string {
 }
 
 export function entryDisabled(entry: LoaderEntry): boolean {
-  return entry.options?.disabled === true
+  return entry.disabled === true || entry.options?.disabled === true
 }
 
 export function displacementIdentity(entry: LoaderEntry): string {
@@ -114,36 +116,46 @@ export function createNativeTitleSlot(options: {
         automatic: options.automatic(),
         generate: options.generate,
       }
-      try {
+      const registerProvider = () => {
         const dispose = options.sessionTitle.register(provider)
         owner = id
         return async () => {
           await dispose()
           if (owner === id) owner = undefined
         }
+      }
+      const displaceAndRegister = async (entry: LoaderEntry, verificationFailure: unknown) => {
+        const snapshot = captureDisplacement(entry)
+        await options.loader.update(entry.id, { disabled: true })
+        const afterDisable = findEntryById(options.loader, entry.id)
+        if (!afterDisable || !displacementUnchanged(snapshot, afterDisable)) throw verificationFailure
+        try {
+          const dispose = registerProvider()
+          slot.displacement = snapshot
+          return dispose
+        } catch (error) {
+          const current = findEntryById(options.loader, snapshot.id)
+          if (current && displacementUnchanged(snapshot, current)) {
+            await options.loader.update(snapshot.id, { disabled: false })
+          }
+          throw error
+        }
+      }
+      const nativeEntry = findLoaderEntry(options.loader, 'session-title-first-prompt-llm')
+      if (nativeEntry && !entryDisabled(nativeEntry)) {
+        return displaceAndRegister(
+          nativeEntry,
+          new Error('session-title loader entry changed while disabling the native first-prompt provider'),
+        )
+      }
+      try {
+        return registerProvider()
       } catch (error) {
         const occupied = occupiedProviderId(error)
         if (!occupied) throw error
         const entry = findLoaderEntry(options.loader, occupied)
         if (!entry || entryDisabled(entry)) throw error
-        const snapshot = captureDisplacement(entry)
-        await options.loader.update(entry.id, { disabled: true })
-        const afterDisable = findEntryById(options.loader, entry.id)
-        if (!afterDisable || !displacementUnchanged(snapshot, afterDisable)) throw error
-        try {
-          const dispose = options.sessionTitle.register(provider)
-          slot.displacement = snapshot
-          owner = id
-          return async () => {
-            await dispose()
-            if (owner === id) owner = undefined
-          }
-        } catch (second) {
-          if (findEntryById(options.loader, snapshot.id) && displacementUnchanged(snapshot, findEntryById(options.loader, snapshot.id)!)) {
-            await options.loader.update(snapshot.id, { disabled: false })
-          }
-          throw second
-        }
+        return displaceAndRegister(entry, error)
       }
     },
   }

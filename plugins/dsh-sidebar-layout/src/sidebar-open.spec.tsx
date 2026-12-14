@@ -132,17 +132,17 @@ describe('open_sidebar host validation and execution', () => {
 
     const def = createSidebarOpenToolDefinition(deps)
     expect(def.name).toBe(SIDEBAR_OPEN_TOOL)
+    expect(def.guidance).toEqual({ order: 'DELIVERABLE_FILE_REFERENCES', text: SIDEBAR_OPEN_PROMPT })
     const output = def.output as { presentationMeta: (args: unknown, value: unknown) => unknown }
     expect(output.presentationMeta({}, fileResult)).toEqual({ tool: SIDEBAR_OPEN_TOOL, ...fileResult })
   })
 
-  it('registers open_sidebar tool and top-level prompt section via host injection', () => {
+  it('registers open_sidebar through host injection without probing the tool registry', () => {
     const tools = new Map<string, Record<string, unknown>>()
-    const sections: Array<{ name: string; order: number; text: (ctx?: unknown) => string }> = []
     const disposers: Array<() => void> = []
     const scopedHost = {
       tools: {
-        get: (name: string) => tools.get(name),
+        get: () => { throw new Error('tool registry unavailable') },
         register: (def: Record<string, unknown>) => {
           tools.set(String(def.name), def)
           return () => tools.delete(String(def.name))
@@ -153,15 +153,6 @@ describe('open_sidebar host validation and execution', () => {
         resolve: async (p: string) => p,
         stat: async () => undefined,
         processPath: (t: unknown) => String(t),
-      },
-      systemPrompt: {
-        getSectionOrder: () => 600,
-        section: (sec: { name: string; order: number; text: (ctx?: unknown) => string }) => {
-          sections.push(sec)
-          return () => {
-            sections.length = 0
-          }
-        },
       },
       effect(run: () => () => void) {
         disposers.push(run())
@@ -174,10 +165,7 @@ describe('open_sidebar host validation and execution', () => {
     }
     installSidebarOpenHost(ctx as never)
     expect(tools.has(SIDEBAR_OPEN_TOOL)).toBe(true)
-    expect(sections).toHaveLength(1)
-    expect(sections[0]!.order).toBe(601)
-    expect(sections[0]!.text({ agent: { session: { header: { delegationDepth: 0 } } } })).toBe(SIDEBAR_OPEN_PROMPT)
-    expect(sections[0]!.text({ agent: { session: { header: { delegationDepth: 1 } } } })).toBe('')
+    expect(tools.get(SIDEBAR_OPEN_TOOL)?.guidance).toEqual({ order: 'DELIVERABLE_FILE_REFERENCES', text: SIDEBAR_OPEN_PROMPT })
     for (const stop of disposers) stop()
     expect(tools.size).toBe(0)
   })

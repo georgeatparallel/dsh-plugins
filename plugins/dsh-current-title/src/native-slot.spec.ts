@@ -63,6 +63,24 @@ const firstPrompt: LoaderEntry = {
 }
 
 describe('native title occupancy', () => {
+  it('disables an enabled native first-prompt row before the first registration', async () => {
+    const exclusive = nativeExclusive()
+    const host = loader([{ ...firstPrompt, options: { ...firstPrompt.options } }], exclusive)
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    const dispose = await slot.occupy(PROVIDER_ID)
+    expect(host.updates).toEqual([{ id: 'session-title-llm', disabled: true }])
+    expect(entryDisabled(host.rows[0]!)).toBe(true)
+    expect(exclusive.occupant()).toBe(PROVIDER_ID)
+    await dispose()
+    expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('restored')
+    expect(exclusive.occupant()).toBe('session-title-first-prompt-llm')
+  })
+
   it('captures the displaced loader identity and restores it only while unchanged', async () => {
     const exclusive = nativeExclusive('session-title-first-prompt-llm')
     const host = loader([{ ...firstPrompt, options: { ...firstPrompt.options } }], exclusive)
@@ -84,6 +102,27 @@ describe('native title occupancy', () => {
     expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('restored')
     expect(host.rows[0]?.options?.disabled).toBe(false)
     expect(exclusive.occupant()).toBe('session-title-first-prompt-llm')
+  })
+
+  it('does not overwrite a declaratively disabled native row', async () => {
+    const exclusive = nativeExclusive()
+    const declarative: LoaderEntry = {
+      id: 'session-title-llm',
+      disabled: true,
+      options: { name: '@deepseek-ai/dsh-session-title-first-prompt-llm', disabled: { __jsExpr: 'current-title enabled' } },
+    }
+    const host = loader([declarative], exclusive)
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    await slot.occupy(PROVIDER_ID)
+    expect(exclusive.occupant()).toBe(PROVIDER_ID)
+    expect(host.updates).toEqual([])
+    expect(slot.displacement).toBeUndefined()
+    expect(declarative.options?.disabled).toEqual({ __jsExpr: 'current-title enabled' })
   })
 
   it('does not re-enable a user-disabled first-prompt entry', async () => {

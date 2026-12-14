@@ -215,6 +215,10 @@ export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): Record<s
   return {
     name: SIDEBAR_OPEN_TOOL,
     description: "Open an existing file (HTML, Markdown, code, image, PDF, Office, CSV/TSV) or an HTTP(S) URL in the user's right sidebar preview immediately.",
+    guidance: {
+      order: 'DELIVERABLE_FILE_REFERENCES',
+      text: SIDEBAR_OPEN_PROMPT,
+    },
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -268,25 +272,13 @@ export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): Record<s
 
 interface HostServicesFace {
   tools: {
-    get(name: string, scope?: unknown | undefined): unknown
     register(definition: Record<string, unknown>): () => void
   }
   fs: HostFsServiceLike
   workingDirectory?: WorkingDirectoryServiceLike | undefined
-  systemPrompt?: {
-    getSectionOrder?(name: string): number
-    section?(contribution: {
-      name: string
-      order: number
-      text: (context?: {
-        scope?: unknown | undefined
-        agent?: { session?: { header?: { delegationDepth?: number | undefined } | undefined } | undefined } | undefined
-      } | undefined) => string
-    }): () => void
-  } | undefined
 }
 
-/** Attach `open_sidebar` and its top-level prompt guidance when host services are present. */
+/** Attach `open_sidebar` when host services are present. */
 export function installSidebarOpenHost(ctx: Context, logger?: PluginLogger | undefined): void {
   const injectable = ctx as unknown as {
     inject?: (deps: readonly string[], callback: (scoped: Context) => void) => void
@@ -296,10 +288,6 @@ export function installSidebarOpenHost(ctx: Context, logger?: PluginLogger | und
   injectable.inject(['tools', 'fs'], scoped => {
     scoped.effect(() => {
       const host = scoped as unknown as HostServicesFace & { get?: (key: string) => unknown }
-      if (host.tools.get(SIDEBAR_OPEN_TOOL) !== undefined) {
-        logger?.warn('open-sidebar.conflict', 'open_sidebar is already registered by another plugin; skipping registration.')
-        return () => {}
-      }
       const workingDirectory = (typeof host.get === 'function'
         ? host.get('workingDirectory')
         : host.workingDirectory) as WorkingDirectoryServiceLike | undefined
@@ -314,31 +302,7 @@ export function installSidebarOpenHost(ctx: Context, logger?: PluginLogger | und
         return () => {}
       }
 
-      let disposePrompt: (() => void) | undefined
-      const systemPrompt = (typeof host.get === 'function'
-        ? host.get('systemPrompt')
-        : host.systemPrompt) as HostServicesFace['systemPrompt']
-      if (typeof systemPrompt?.section === 'function') {
-        try {
-          const baseOrder = typeof systemPrompt.getSectionOrder === 'function'
-            ? systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES')
-            : 650
-          disposePrompt = systemPrompt.section({
-            name: 'dsh-sidebar-layout:open-sidebar',
-            order: (Number.isFinite(baseOrder) ? baseOrder : 650) + 1,
-            text: (promptCtx = {}) => {
-              if (host.tools.get(SIDEBAR_OPEN_TOOL, promptCtx.scope) === undefined) return ''
-              if ((promptCtx.agent?.session?.header?.delegationDepth ?? 0) > 0) return ''
-              return SIDEBAR_OPEN_PROMPT
-            },
-          })
-        } catch (error) {
-          logger?.warn('open-sidebar.prompt-failed', 'Could not register open_sidebar system prompt section.', error)
-        }
-      }
-
       return () => {
-        disposePrompt?.()
         disposeTool()
       }
     }, 'sidebar-layout.open-tool')

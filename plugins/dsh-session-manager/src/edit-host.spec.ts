@@ -74,6 +74,21 @@ describe('edit content preparation', () => {
     expect(face.uploadFile).not.toHaveBeenCalled()
   })
 
+  it('resolves the source image endpoint only when invoked', async () => {
+    const attachment = vi.fn(async () => ({}))
+    const get = vi.fn(() => ({ attachment }))
+    const bound = bindEditHost({ get })
+    expect(get).not.toHaveBeenCalled()
+    await bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })
+    expect(get).toHaveBeenCalledExactlyOnceWith('remote.session')
+    expect(attachment).toHaveBeenCalledWith({ sessionId: 'source', attachmentId: 'image-a' })
+  })
+
+  it('fails an image read in the existing style when the endpoint is absent', async () => {
+    const bound = bindEditHost({ get: () => undefined })
+    await expect(bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })).rejects.toMatchObject({ code: 'session/lifecycle-unavailable' })
+  })
+
   it('binds the source image endpoint and rejects unsupported preview blocks', async () => {
     const attachment = vi.fn(async () => ({}))
     const bound = bindEditHost({ remote: { session: { attachment } } })

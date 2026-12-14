@@ -37,6 +37,7 @@ function registrationHost(options: {
       register(definition: { name?: string }) {
         if (options.registerError) throw options.registerError
         const name = definition.name ?? 'show_view'
+        if (tools.has(name)) throw new Error('duplicate tool ' + name)
         tools.set(name, definition)
         return () => { tools.delete(name) }
       },

@@ -14,6 +14,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     contracts: 'src/contracts.ts',
+    'cordis-root': 'src/cordis-root.ts',
     'host-rpc': 'src/host-rpc.ts',
     domain: 'src/domain.ts',
     'model-settings': 'src/model-settings.ts',

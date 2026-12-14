@@ -65,11 +65,11 @@ test('DSH host dependencies stay optional peers and injected UI stays developmen
     }
     if (pkg.engines?.dsh) {
       // This YAML preset uses the renamed modelSelection option and merged
-      // list_agents tool, and its standard roster mounts tool-office from
-      // rc.2 onward. Deep View's optional deepui fence uses the Markdown
-      // fence Slot contract introduced in rc.3. Both retain the common compile
-      // baseline, but must reject hosts older than their runtime contracts.
-      const runtimeTarget = pkg.name === '@klarkxy/dsh-unrestricted' ? '0.2.2-rc.2'
+      // list_agents tool, and its standard roster mounts tool-document from
+      // the 0.3 host line onward. Deep View's optional deepui fence uses the
+      // Markdown fence Slot contract introduced in rc.3. Both reject hosts
+      // older than their runtime contracts.
+      const runtimeTarget = pkg.name === '@klarkxy/dsh-unrestricted' ? '0.3.0-rc.1'
         : pkg.name === '@klarkxy/dsh-deep-view' ? '0.2.2-rc.3' : target
       assertOpenCompatibleRange(pkg.engines.dsh, pkg.name, runtimeTarget)
     }

@@ -23,6 +23,7 @@ export default defineConfig({
       "@klarkxy/dsh-model-route/schemastery": root + "plugins/dsh-model-route/src/schemastery.ts",
       "@klarkxy/dsh-model-route": root + "plugins/dsh-model-route/src/index.ts",
       "@klarkxy/dsh-plugin-kit/contracts": root + "plugins/dsh-plugin-kit/src/contracts.ts",
+      "@klarkxy/dsh-plugin-kit/cordis-root": root + "plugins/dsh-plugin-kit/src/cordis-root.ts",
       "@klarkxy/dsh-plugin-kit/cli-process": root + "plugins/dsh-plugin-kit/src/cli-process.ts",
       "@klarkxy/dsh-plugin-kit/cli-media": root + "plugins/dsh-plugin-kit/src/cli-media.ts",
       "@klarkxy/dsh-plugin-kit/log-shared": root + "plugins/dsh-plugin-kit/src/log-shared.ts",

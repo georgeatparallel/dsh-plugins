@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Keep the preset's plugin roster in sync with the installed host's `standard`
- * preset.
+ * Keep the preset's plugin roster in sync with the target host's `standard`
+ * preset, mapping rows added or renamed after the 0.2 development baseline.
  *
  * The preset intentionally retains a few host rows that the stock standard
  * preset disables, and intentionally drops the removed `list-agents` row. This
@@ -33,13 +33,25 @@ function roster(source) {
   return rows
 }
 
+/** Upgrade rows renamed or added after the repository's 0.2 development baseline. */
+function targetRoster(rows) {
+  const upgraded = rows.map(([id, name]) => id === 'tool-office' && name === '@deepseek-ai/dsh-tool-office'
+    ? ['tool-document', '@deepseek-ai/dsh-tool-document']
+    : [id, name])
+  if (!upgraded.some(([id]) => id === 'tool-cordis')) {
+    const index = upgraded.findIndex(([id]) => id === 'tool-web')
+    upgraded.splice(index + 1, 0, ['tool-cordis', '@deepseek-ai/dsh-tool-cordis'])
+  }
+  return upgraded
+}
+
 /** Strip the known deliberate exceptions from one roster. */
 function normalized(rows) {
   return rows.filter(([id]) => !RETAINED.has(id) && !DROPPED.has(id))
 }
 
 const ours = normalized(roster(ourPatch))
-const theirs = normalized(roster(hostPatch))
+const theirs = normalized(targetRoster(roster(hostPatch)))
 const same = ours.length === theirs.length && ours.every((row, index) => row[0] === theirs[index]?.[0] && row[1] === theirs[index]?.[1])
 
 if (process.argv.includes('--check')) {

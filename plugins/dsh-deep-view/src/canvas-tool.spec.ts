@@ -18,7 +18,7 @@ function hostFixture(options: { cwd?: string; roots?: boolean; existing?: string
     sessionController: { resolveAgent: async (id: string) => ({ agent: id === agent.id ? agent : undefined }) },
     sessions: { flush: async () => true },
     logger: { warn(message: string) { warnings.push(message) } },
-    tools: { get: (name: string) => registered.get(name), register: (definition: { name?: string }) => { registered.set(definition.name ?? 'tool', definition); return () => {} } },
+    tools: { get: (name: string) => registered.get(name), register: (definition: { name?: string }) => { const name = definition.name ?? 'tool'; if (registered.has(name)) throw new Error('duplicate tool ' + name); registered.set(name, definition); return () => {} } },
     systemPrompt: { context: () => () => {} },
     skills: { register: () => () => {} },
     webServer: { register: () => () => {} },

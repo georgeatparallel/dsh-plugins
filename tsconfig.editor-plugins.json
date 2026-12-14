@@ -46,6 +46,9 @@
       "@klarkxy/dsh-plugin-kit/contracts": [
         "./plugins/dsh-plugin-kit/src/contracts.ts"
       ],
+      "@klarkxy/dsh-plugin-kit/cordis-root": [
+        "./plugins/dsh-plugin-kit/src/cordis-root.ts"
+      ],
       "@klarkxy/dsh-plugin-kit/host-rpc": [
         "./plugins/dsh-plugin-kit/src/host-rpc.ts"
       ],

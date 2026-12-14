@@ -81,11 +81,24 @@ const STANDARD_ROSTER = [
   ["tool-ask-user", "@deepseek-ai/dsh-tool-ask-user"],
   ["tool-todo", "@deepseek-ai/dsh-tool-todo"],
   ["tool-web", "@deepseek-ai/dsh-tool-web"],
+  ["tool-cordis", "@deepseek-ai/dsh-tool-cordis"],
   ["present", "@deepseek-ai/dsh-tool-present"],
-  ["tool-office", "@deepseek-ai/dsh-tool-office"],
+  ["tool-document", "@deepseek-ai/dsh-tool-document"],
   ["tool-plugin-manager", "@deepseek-ai/dsh-plugin-manager/tools"],
   ["tool-plugin-market", "@deepseek-ai/dsh-plugin-market/tools"],
 ];
+
+/** Upgrade rows renamed or added after the repository's 0.2 development baseline. */
+function targetRoster(rows) {
+  const upgraded = rows.map(([id, name]) => id === "tool-office" && name === "@deepseek-ai/dsh-tool-office"
+    ? ["tool-document", "@deepseek-ai/dsh-tool-document"]
+    : [id, name]);
+  if (!upgraded.some(([id]) => id === "tool-cordis")) {
+    const index = upgraded.findIndex(([id]) => id === "tool-web");
+    upgraded.splice(index + 1, 0, ["tool-cordis", "@deepseek-ai/dsh-tool-cordis"]);
+  }
+  return upgraded;
+}
 
 /** Read one `key: |-` block scalar with its indentation removed. */
 function blockScalar(source, key) {
@@ -246,7 +259,7 @@ test("tool roster retains the expected native capabilities", () => {
   assert.deepEqual(roster(patch), STANDARD_ROSTER);
 });
 
-test("tool roster matches the installed target host apart from retained disabled entries", () => {
+test("tool roster matches the target host apart from retained disabled entries", () => {
   const hostManifest = import.meta.resolve('@deepseek-ai/dsh-web-app/package.json');
   const host = readFileSync(new URL('./presets/standard.patch.yml', hostManifest), 'utf8');
   const retained = new Set(['tool-subagent-codex', 'tool-subagent-claude-code', 'tool-ralph']);
@@ -256,7 +269,7 @@ test("tool roster matches the installed target host apart from retained disabled
   // preset down. A host pinned before that removal still declares the row.
   const dropped = new Set(['tool-subagent-list-agents']);
   const ours = roster(patch).filter(([id]) => !retained.has(id));
-  const theirs = roster(host).filter(([id]) => !retained.has(id) && !dropped.has(id));
+  const theirs = targetRoster(roster(host)).filter(([id]) => !retained.has(id) && !dropped.has(id));
   assert.deepEqual(ours, theirs);
   assert.equal(JSON.parse(readFileSync(new URL(hostManifest), 'utf8')).version, manifest.devDependencies['@deepseek-ai/dsh']);
 });
@@ -323,9 +336,9 @@ test("package manifest follows the repository release conventions", () => {
     access: "public",
     registry: "https://registry.npmjs.org/",
   });
-  // The preset uses modelSelection and the merged control tool from this host,
-  // and its standard roster mounts tool-office from rc.2 onward.
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.2');
+  // The preset's standard roster mounts tool-document, which first appears in
+  // the 0.3 host line.
+  assert.equal(manifest.engines.dsh, '>=0.3.0-rc.1');
   assert.deepEqual(manifest.dsh, {
     bundle: { patch: "./cordis.patch.yml" },
     client: { platform: "web", inject: ["@deepseek-ai/dsh-client-locale"] },
