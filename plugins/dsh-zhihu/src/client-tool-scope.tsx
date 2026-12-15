@@ -18,8 +18,11 @@ export function scopeLabel(scope: ZhihuToolScope, t: Translate): string {
   return t(SCOPE_LABELS[scope][0], SCOPE_LABELS[scope][1])
 }
 
+/** The whole "label: hint" line, so each language keeps its own colon. */
 export function scopeHint(scope: ZhihuToolScope, t: Translate): string {
-  return t(SCOPE_HINTS[scope][0], SCOPE_HINTS[scope][1])
+  const [labelZh, labelEn] = SCOPE_LABELS[scope]
+  const [hintZh, hintEn] = SCOPE_HINTS[scope]
+  return t(`${labelZh}：${hintZh}`, `${labelEn}: ${hintEn}`)
 }
 
 /**
@@ -52,7 +55,7 @@ export function ZhihuToolScopeSection(props: {
           disabled={pending} />
       </div>
       <p className="dsh-ui-hint zhihu-tool-scope-hint">
-        {scopeLabel(scope, t)}：{scopeHint(scope, t)}
+        {scopeHint(scope, t)}
       </p>
       {saveFailed ? <p className="dsh-ui-error" role="alert">{t('保存工具档位失败，请重试。', 'Failed to save the tool scope. Try again.')}</p> : null}
     </>}

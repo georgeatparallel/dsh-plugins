@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ZhihuLocaleContext } from './client-locale.ts'
 import { ZhihuToolScopeSection } from './client-tool-scope.tsx'
 import type { ZhihuToolScope } from './contracts.ts'
+import type { ZhihuLocale } from './client-locale.ts'
 
 type Harness = {
   container: HTMLElement
@@ -19,13 +20,14 @@ async function renderSection(props: {
   pending?: boolean
   saveFailed?: boolean
   onChange?: (next: ZhihuToolScope) => void
+  locale?: ZhihuLocale
 }): Promise<Harness> {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   const onChange = props.onChange ?? (() => {})
-  await act(async () => root.render(<ZhihuLocaleContext.Provider value="zh">
+  await act(async () => root.render(<ZhihuLocaleContext.Provider value={props.locale ?? 'zh'}>
     <ZhihuToolScopeSection
       scope={props.scope}
       loadFailed={props.loadFailed ?? false}
@@ -76,6 +78,16 @@ describe('zhihu tool scope controlled section', () => {
       } finally {
         await unmount(host)
       }
+    }
+  })
+
+  it('punctuates the English hint line in English', async () => {
+    const host = await renderSection({ scope: 'search', locale: 'en' })
+    try {
+      expect(host.container.querySelector('.zhihu-tool-scope-hint')?.textContent).toBe('Search: Zhihu/web search, hot list, and Zhida answers.')
+      expect(host.container.textContent).not.toMatch(/[a-zA-Z]+：/)
+    } finally {
+      await unmount(host)
     }
   })
 
