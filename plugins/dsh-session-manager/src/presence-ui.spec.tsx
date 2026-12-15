@@ -1,11 +1,31 @@
+import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { act, useSyncExternalStore } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
 import { ContinueGhost, createContinuePlaceholderBridge, WelcomeBackCard, type PlaceholderSlotRegistry } from './presence-panel.tsx'
 import { createContinueModel, createWelcomeBackModel, type PresenceHost } from './presence-model.ts'
 import { CONTINUE_PLACEHOLDER_SLOT, WELCOME_BACK_COMPACT_ENDPOINT, WELCOME_BACK_PREPARE_ENDPOINT } from './contracts.ts'
+
+const require = createRequire(import.meta.url)
+
+/**
+ * DSH 0.3 moves the class to `src/client` and the package root only exports
+ * `apply`. DSH 0.2.2 still exports the class from the package root. CI on a
+ * pull request installs whichever baseline `main` has merged.
+ */
+async function newSlotCore(): Promise<any> {
+  const pkgDir = dirname(require.resolve('@deepseek-ai/dsh-client-ui-slots/package.json'))
+  const sourceClient = join(pkgDir, 'src/client/index.ts')
+  const entry = existsSync(sourceClient) ? sourceClient : require.resolve('@deepseek-ai/dsh-client-ui-slots')
+  const loaded = await import(pathToFileURL(entry).href) as { SlotCore?: new () => any }
+  const SlotCore = loaded.SlotCore
+  if (typeof SlotCore !== 'function') throw new TypeError('SlotCore is not a constructor')
+  return new SlotCore()
+}
 
 async function useDom(run: (dom: JSDOM) => Promise<void>): Promise<void> {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>')
@@ -285,7 +305,7 @@ describe('continue ghost', () => {
 
   it('uses the native conversation.input.placeholder chain slot on DSH 0.3+ without crashing placeholder unmount', async () => {
     await useDom(async dom => {
-      const core = new SlotCore() as any
+      const core = await newSlotCore()
       core.register({
         name: 'root',
         children: {
@@ -393,7 +413,7 @@ describe('continue ghost', () => {
 
   it('registers one placeholder slot for every open session and keeps a sibling composer when one unmounts', async () => {
     await useDom(async dom => {
-      const core = new SlotCore() as any
+      const core = await newSlotCore()
       core.register({
         name: 'root',
         children: {
