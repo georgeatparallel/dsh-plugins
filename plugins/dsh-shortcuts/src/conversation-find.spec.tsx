@@ -78,11 +78,11 @@ describe('conversation-find extraction, scopes, and 8 MiB history cache', () => 
       { seq: 1, type: 'user/message', surfaceOp: 'append', data: { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'user needle' }] } },
       { seq: 2, type: 'assistant/message', surfaceOp: { op: 'replace', seq: 2 }, data: { turn: 2, step: 1, message: { id: 'a0', content: [{ type: 'text', text: 'replaced needle' }] } } },
       { seq: 3, type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, step: 1, message: { id: 'a1', content: [{ type: 'reasoning', text: 'thought needle' }, { type: 'text', text: 'settled [needle.html](./needle.html)' }] } } },
-      { seq: 4, type: 'tool/result', surfaceOp: 'append', data: { error: { code: 'EFAIL', message: 'tool needle', token: 'secret-omit' }, message: { source: { callId: 'tc1' }, content: [{ type: 'text', text: 'out needle' }] } } },
+      { seq: 4, type: 'tool/result', surfaceOp: 'append', data: { error: { code: 'EFAIL', message: 'tool needle', token: 'secret-omit-xxxx' }, message: { source: { callId: 'tc1' }, content: [{ type: 'text', text: 'out needle' }] } } },
     ]
     const page = extractPageFromEvents(events)
     const items = assembleSearchableItems(page.boundaries, page.rawItems, [])
-    expect(items.some(it => it.fields.some(f => f.text.includes('replaced') || f.text.includes('secret-omit')))).toBe(false)
+    expect(items.some(it => it.fields.some(f => f.text.includes('replaced') || f.text.includes('secret-omit-xxxx')))).toBe(false)
     const hits = matchItems(items, 'needle', false)
     expect(hits.map(h => h.sourceKind)).toEqual(['user', 'reasoning', 'response', 'tool', 'tool'])
   })

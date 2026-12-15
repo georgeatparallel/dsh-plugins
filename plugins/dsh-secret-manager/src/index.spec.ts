@@ -9,7 +9,7 @@ import { Redactor } from './redact.ts'
 import { SecretStore, SlotLock } from './store.ts'
 import { createRequestSecretTool, createSecretHttpTool, createSecretStatusTool } from './tools.ts'
 
-const SECRET = 'dummy-secret-value'
+const SECRET = 'dummy-secret-value-xxxx'
 const NEXT = 'rotated-secret-value'
 
 function fakeCredentials() {

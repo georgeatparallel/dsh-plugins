@@ -22,7 +22,7 @@ function deps(fetchImpl: typeof fetch, signal = new AbortController().signal) {
   return { fetch: fetchImpl, signal }
 }
 
-const SECRET = 'dummy-secret-value'
+const SECRET = 'dummy-secret-value-xxxx'
 
 describe('authHeaderValue', () => {
   it('uses the prefix verbatim', () => {

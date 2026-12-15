@@ -303,10 +303,10 @@ test('persisted records carry no raw secrets even when the caller forgets', asyn
   const store = await openAudit(storageDomain);
   const id = await store.begin({
     ...baseRecord(),
-    input: 'run with API_KEY=sk-proj-topsecret12345678 and Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.dbsjfslkdjf',
+    input: 'run with API_KEY=sk-proj-xxxx-topsecret12345678 and Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.dbsjfslkdjf',
   });
   const raw = JSON.stringify(saved.get(id));
-  assert.ok(!raw.includes('sk-proj-topsecret'), raw);
+  assert.ok(!raw.includes('sk-proj-xxxx-topsecret'), raw);
   assert.ok(!raw.includes('eyJhbGci'));
   assert.match(raw, /REDACTED/);
   const row = store.get({ id });
@@ -539,14 +539,14 @@ test('credential key segments are masked while numeric review metadata survives'
   // its segments, not through an exact match.
   const env = auditRedact({
     env: {
-      AWS_SECRET_ACCESS_KEY: 'envvalueone',
-      GITHUB_TOKEN: 'envvaluetwo',
-      OPENAI_API_KEY: 'envvaluethree',
-      NPM_TOKEN: 'envvaluefour',
-      DB_PASSWORD: 'envvaluefive',
-      X_Custom_Token: 'envvaluesix',
-      openaiApiKey: 'envvalueseven',
-      privateKey: 'envvalueeight',
+      AWS_SECRET_ACCESS_KEY: 'envvalue-xxxx-one',
+      GITHUB_TOKEN: 'envvalue-xxxx-two',
+      OPENAI_API_KEY: 'envvalue-xxxx-three',
+      NPM_TOKEN: 'envvalue-xxxx-four',
+      DB_PASSWORD: 'envvalue-xxxx-five',
+      X_Custom_Token: 'envvalue-xxxx-six',
+      openaiApiKey: 'envvalue-xxxx-seven',
+      privateKey: 'envvalue-xxxx-eight',
     },
   });
   for (const [key, value] of Object.entries(env.env)) {

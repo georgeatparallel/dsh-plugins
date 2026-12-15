@@ -227,11 +227,11 @@ test('denied and cancelled requests are never labelled as executed', async () =>
 
 test('audit input matches the actual redacted model input for credential-bearing actions', async () => {
   const f = fixture();
-  const e = f.exec('custom', { apiKey: 'arbitrary-sensitive-value', headers: { Authorization: 'Basic dXNlcjpwYXNz' } });
+  const e = f.exec('custom', { apiKey: 'arbitrary-sensitive-value-xxxx', headers: { Authorization: 'Basic dXNlcjpwYXNz' } });
   await f.preExecute(e); assert.equal(await f.ask(e), 'allowed-once');
   const [record] = [...f.rows.values()];
   assert.equal(record.input, f.seen[0].messages[0].content[0].text);
-  assert.doesNotMatch(record.input, /arbitrary-sensitive-value|dXNlcjpwYXNz/);
+  assert.doesNotMatch(record.input, /arbitrary-sensitive-value-xxxx|dXNlcjpwYXNz/);
 });
 
 test('audit storage failure rejects without calling the reviewer', async () => {

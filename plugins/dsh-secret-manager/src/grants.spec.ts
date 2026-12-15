@@ -10,18 +10,18 @@ describe('GrantRegistry', () => {
   it('keeps authorization to the exact session that approved it', () => {
     const grants = new GrantRegistry({ now: () => 1_000 })
     grants.grant('db-prod', 'session-a', { kind: 'env' })
-    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_DB_PROD' }))
-      .toBe('dummy-secret-value')
-    expect(grants.envValue('db-prod', 'session-b', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_DB_PROD' }))
+    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_DB_PROD' }))
+      .toBe('dummy-secret-value-xxxx')
+    expect(grants.envValue('db-prod', 'session-b', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_DB_PROD' }))
       .toBeUndefined()
-    expect(grants.envValue('other', 'session-a', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_OTHER' }))
+    expect(grants.envValue('other', 'session-a', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_OTHER' }))
       .toBeUndefined()
   })
 
   it('requires an env grant even when a value is cached', () => {
     const grants = new GrantRegistry({ now: () => 1_000 })
     grants.grant('db-prod', 'session-a', http())
-    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_DB_PROD' }))
+    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_DB_PROD' }))
       .toBeUndefined()
   })
 
@@ -46,10 +46,10 @@ describe('GrantRegistry', () => {
     const grants = new GrantRegistry({ now: () => now })
     grants.grant('db-prod', 'session-a', { kind: 'env' })
     now = 1_000 + GRANT_TTL_MS - 1
-    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_DB_PROD' }))
-      .toBe('dummy-secret-value')
+    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_DB_PROD' }))
+      .toBe('dummy-secret-value-xxxx')
     now = 1_000 + GRANT_TTL_MS
-    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value', envKey: 'DSH_SECRET_DB_PROD' }))
+    expect(grants.envValue('db-prod', 'session-a', { secret: 'dummy-secret-value-xxxx', envKey: 'DSH_SECRET_DB_PROD' }))
       .toBeUndefined()
   })
 

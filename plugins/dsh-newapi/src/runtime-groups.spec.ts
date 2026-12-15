@@ -129,7 +129,7 @@ function fakeNewApi() {
       const body = JSON.parse(String(init.body)) as { name: string; group: string }
       host.createCount += 1
       globalCreateCount += 1
-      const row = { id: globalCreateCount, name: body.name, key: `sk-token-${String(globalCreateCount).padStart(16, '0')}`, status: 1, group: body.group, expired_time: -1, unlimited_quota: true, remain_quota: 0, model_limits_enabled: false }
+      const row = { id: globalCreateCount, name: body.name, key: `sk-xxxx-token-${String(globalCreateCount).padStart(16, '0')}`, status: 1, group: body.group, expired_time: -1, unlimited_quota: true, remain_quota: 0, model_limits_enabled: false }
       host.tokens.unshift(row)
       if (behavior.acceptNewKeys) host.validKeys.add(row.key)
       return json(200, { success: true, data: { key: row.key } })
@@ -246,7 +246,7 @@ describe('runtime group provider flows', () => {
     const record = await runtime.setGroupEnabled('site-a', 'vip', true)
     expect(record.tokenStatus).toBe('ready')
     expect(record.credentialRef).toBe('NEWAPI_SITE_A_VIP')
-    expect(credentials.refs.get(record.credentialRef)).toBe('sk-token-0000000000000001')
+    expect(credentials.refs.get(record.credentialRef)).toBe('sk-xxxx-token-0000000000000001')
     expect(credentials.calls.set).toBe(1)
     expect(settings.mutations).toHaveLength(0)
     expect(settings.user.providers[record.providerId]).toBeUndefined()
@@ -281,12 +281,12 @@ describe('runtime group provider flows', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
     const record = await runtime.setGroupEnabled('site-a', 'vip', true)
     const before = JSON.stringify(runtime.bridge.registeredProfiles()[record.providerId])
-    remote.state.validKeys.delete('sk-token-0000000000000001')
+    remote.state.validKeys.delete('sk-xxxx-token-0000000000000001')
     llm!.ops.length = 0
 
     await runtime.provisionEnabledGroups(site, await runtime.clientFor(site), new Set(['vip']))
     expect(remote.state.createCount).toBe(2)
-    expect(credentials.refs.get(record.credentialRef)).toBe('sk-token-0000000000000002')
+    expect(credentials.refs.get(record.credentialRef)).toBe('sk-xxxx-token-0000000000000002')
     expect(record.tokenStatus).toBe('ready')
     const result = await runtime.reconcileSiteProfiles(site)
     expect(result).toMatchObject({ available: true, changed: false, ops: 0 })
@@ -303,7 +303,7 @@ describe('runtime group provider flows', () => {
     vi.stubGlobal('fetch', remote.fetchImpl)
 
     const record = await runtime.setGroupEnabled('site-a', 'vip', true)
-    expect(credentials.refs.get(record.credentialRef)).toBe('sk-token-0000000000000001')
+    expect(credentials.refs.get(record.credentialRef)).toBe('sk-xxxx-token-0000000000000001')
     expect(settings.mutations).toHaveLength(0)
     expect(runtime.getStateSnapshot().piAiAvailable).toBe(false)
     expect(settings.user.providers['my-gateway']).toBe(userProvider)
@@ -365,7 +365,7 @@ describe('runtime group provider flows', () => {
     expect(newHostRequests.length).toBeGreaterThan(0)
     expect(JSON.stringify(newHostRequests)).not.toContain(oldKey)
     expect(credentials.refs.get(record.credentialRef)).not.toBe(oldKey)
-    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-token-/)
+    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-xxxx-token-/)
     runtime.dispose()
   })
 
@@ -406,7 +406,7 @@ describe('runtime group provider flows', () => {
     expect(newHostRequests.length).toBeGreaterThan(0)
     expect(JSON.stringify(newHostRequests)).not.toContain(oldKey)
     expect(credentials.refs.get(record.credentialRef)).not.toBe(oldKey)
-    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-token-/)
+    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-xxxx-token-/)
     runtime.dispose()
   })
 
@@ -415,13 +415,13 @@ describe('runtime group provider flows', () => {
     const { runtime, credentials } = await setup(settings)
     const remote = fakeNewApi()
     vi.stubGlobal('fetch', remote.fetchImpl)
-    const staleKey = 'sk-stale-remote-token-000000'
+    const staleKey = 'sk-xxxx-stale-remote-token-000000'
     remote.seedToken('http://newapi.test', staleKey)
 
     const record = await runtime.setGroupEnabled('site-a', 'vip', true)
     expect(remote.state.createCount).toBe(1)
     expect(record.tokenStatus).toBe('ready')
-    expect(credentials.refs.get(record.credentialRef)).toBe('sk-token-0000000000000001')
+    expect(credentials.refs.get(record.credentialRef)).toBe('sk-xxxx-token-0000000000000001')
     expect(credentials.refs.get(record.credentialRef)).not.toBe(staleKey)
     runtime.dispose()
   })
@@ -540,7 +540,7 @@ describe('runtime group provider flows', () => {
     expect((await runtime.syncSite('site-a')).ok).toBe(true)
     expect(remote.state.createCount).toBe(2)
     expect(credentials.refs.get(record.credentialRef)).not.toBe(oldKey)
-    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-token-/)
+    expect(credentials.refs.get(record.credentialRef)).toMatch(/^sk-xxxx-token-/)
     expect(record.tokenStatus).toBe('ready')
     expect(runtime.bridge.registeredProfiles()[record.providerId]).toMatchObject({ apiKeyEnv: record.credentialRef })
     runtime.dispose()
@@ -755,7 +755,7 @@ describe('provider and plugin lifecycle cleanup regressions', () => {
 
     runtime.dispose()
     expect(llm.listProviders()).toEqual([])
-    expect(credentials.refs.get(record.credentialRef)).toBe('sk-token-0000000000000001')
+    expect(credentials.refs.get(record.credentialRef)).toBe('sk-xxxx-token-0000000000000001')
   })
 
   it('purges legacy 0.1.5 llm-pi-ai entries on startup while preserving manual user providers', async () => {

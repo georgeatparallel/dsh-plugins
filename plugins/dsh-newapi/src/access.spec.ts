@@ -135,7 +135,7 @@ function scopedNewApi(grants: Record<string, AccessScope[]>) {
         : json(200, { success: true, data: { id: 1, quota: 1, used_quota: 0, group: 'default' } })
     }
     if (url.pathname === '/api/token/') {
-      if (init?.method === 'POST') return has('api_key:write') ? json(200, { success: true, data: { key: 'sk-created-key-00000000' } }) : denied('api_key:write')
+      if (init?.method === 'POST') return has('api_key:write') ? json(200, { success: true, data: { key: 'sk-xxxx-created-key-00000000' } }) : denied('api_key:write')
       return has('api_key:read') ? json(200, { success: true, data: { items: [] } }) : denied('api_key:read')
     }
     return json(404, { message: 'not found' })

@@ -5,7 +5,7 @@ import { SearchEngineProvider } from './search-engine.ts'
 import { BraveSearchProvider } from './rest-search.ts'
 import { TavilySearchProvider } from './tavily.ts'
 
-const secret = 'fixture-private-key'
+const secret = 'fixture-private-key-xxxx'
 function redacted(error: WebError) {
   expect(String(error)).not.toContain(secret)
   expect(JSON.stringify(error)).not.toContain(secret)
