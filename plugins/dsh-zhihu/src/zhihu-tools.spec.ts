@@ -284,6 +284,8 @@ describe('zhihu_research search sorting', () => {
     // Cross-field rules the schema cannot express surface INVALID_ARGUMENTS from the action dispatcher.
     await expect(execute({ action: 'search', query: 'q', sortMin: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     await expect(execute({ action: 'search', query: 'q', sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    // A direction alone would otherwise go upstream as an unsorted search.
+    await expect(execute({ action: 'search', query: 'q', sortOrder: 'asc' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     await expect(execute({ action: 'search', query: 'q', sortField: 'VoteUpCount', sortMin: 100, sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     // Enum violations are rejected even earlier by the schema validation inside defineTool.
     await expect(execute({ action: 'search', query: 'q', sortField: 'voteupcount' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
@@ -291,21 +293,24 @@ describe('zhihu_research search sorting', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it('rejects sortField on non-search actions before any request', async () => {
+  it('rejects every sort parameter on non-search actions before any request', async () => {
     const fetcher = vi.fn<ZhihuSearchFetcher>()
     const tool = createZhihuResearchTool({ fetcher, env: ENV })
     const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
     for (const action of ['global_search', 'hot_list', 'ask', 'knowledge_search'] as const) {
-      await expect(execute({ action, query: 'q', sortField: 'VoteUpCount' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+      for (const sort of [{ sortField: 'VoteUpCount' }, { sortOrder: 'asc' }, { sortMin: 10 }, { sortMax: 10 }]) {
+        await expect(execute({ action, query: 'q', ...sort }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+      }
     }
     expect(fetcher).not.toHaveBeenCalled()
   })
 
   it('exposes the sort parameters in the tool schema', () => {
     const tool = createZhihuResearchTool({ env: ENV })
-    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; type?: string }> }
+    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; type?: string; description?: string }> }
     expect(schema.properties?.sortField?.enum).toEqual(['CommentCount', 'VoteUpCount', 'EditTime', 'CreateTime'])
     expect(schema.properties?.sortOrder?.enum).toEqual(['asc', 'desc', 'none'])
+    for (const key of ['sortOrder', 'sortMin', 'sortMax']) expect(schema.properties?.[key]?.description).toContain('须配合 sortField')
     expect(schema.properties?.sortMin?.type).toBe('integer')
     expect(schema.properties?.sortMax?.type).toBe('integer')
   })
