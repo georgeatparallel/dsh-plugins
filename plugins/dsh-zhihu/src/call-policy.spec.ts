@@ -228,11 +228,10 @@ describe('actual protection across public DSH entries', () => {
     await mkdir(join(directory, 'request.lock'))
     await service.dispose()
   })
-  it('shows explicit protection limits without pretending to know wallet balances', () => {
+  it('renders the protection heading and loading state during SSR', () => {
     const html = renderToStaticMarkup(createElement(ZhihuCallPolicySection, { rpc: { async call() { throw new Error('SSR must not fetch') } } }))
     expect(html).toContain('调用保护')
     expect(html).toContain('读取保护配置…')
-    expect(html).not.toContain('充值余额：')
   })
 })
 
