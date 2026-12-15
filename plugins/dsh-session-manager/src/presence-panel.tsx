@@ -16,7 +16,8 @@ export interface PlaceholderSlotRegistry {
 export interface ContinuePlaceholderBridge {
   isNative(): boolean
   subscribe(listener: () => void): () => void
-  set(sessionId: string, text: string | null): void
+  /** Show `text` for `sessionId` on behalf of one mounted ghost; `null` withdraws that ghost's text. */
+  set(owner: object, sessionId: string, text: string | null): void
   dispose(): void
 }
 
@@ -26,48 +27,43 @@ export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry):
   let native = false
   let disposed = false
   const listeners = new Set<() => void>()
-  const entries = new Map<string, { text: string; stop?: () => void }>()
+  // One row per mounted ghost: two views of one session each keep their own row.
+  const rows = new Map<object, { sessionId: string; text: string }>()
+  // The bridge's only chain entry. Selectors must stay pure, so every change
+  // registers a fresh entry over an immutable table, which also bumps the
+  // slot version the host's outlet re-renders on.
+  let stopEntry: (() => void) | undefined
 
   const notify = () => {
     for (const listener of listeners) listener()
   }
 
-  const clearRegistrations = () => {
-    for (const entry of entries.values()) {
-      entry.stop?.()
-      entry.stop = undefined
-    }
-  }
-
-  const mountEntry = (sessionId: string, text: string): (() => void) | undefined => {
-    if (!native || disposed) return undefined
-    try {
-      return slots.register(
-        {
-          name: CONTINUE_PLACEHOLDER_SLOT,
-          priority: CONTINUE_PLACEHOLDER_PRIORITY,
-          select: (owner: { readonly sessionId?: string }) => (owner?.sessionId === sessionId ? text : null),
-        },
-        ((props: { readonly matched: string }) => props.matched) as never,
-      )
-    } catch {
-      return undefined
-    }
+  const sync = () => {
+    stopEntry?.()
+    stopEntry = undefined
+    if (!native || rows.size === 0) return
+    const table = new Map<string, string>()
+    for (const row of rows.values()) table.set(row.sessionId, row.text)
+    stopEntry = slots.register(
+      {
+        name: CONTINUE_PLACEHOLDER_SLOT,
+        priority: CONTINUE_PLACEHOLDER_PRIORITY,
+        select: (owner: { readonly sessionId?: string }) => table.get(owner?.sessionId ?? '') ?? null,
+      },
+      ((props: { readonly matched: string }) => props.matched) as never,
+    )
   }
 
   const stopInject = slots.inject(CONTINUE_PLACEHOLDER_SLOT, () => {
     if (disposed) return
     // Only take ownership through the chain slot when the host actually declares it.
-    if (typeof slots.spec !== 'function' || slots.spec(CONTINUE_PLACEHOLDER_SLOT)?.kind !== 'chain') return
+    if (slots.spec?.(CONTINUE_PLACEHOLDER_SLOT)?.kind !== 'chain') return
     native = true
-    for (const [sessionId, entry] of entries) {
-      entry.stop?.()
-      entry.stop = mountEntry(sessionId, entry.text)
-    }
+    sync()
     notify()
     return () => {
       native = false
-      clearRegistrations()
+      sync()
       notify()
     }
   })
@@ -78,27 +74,24 @@ export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry):
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    set(sessionId, text) {
-      if (disposed || sessionId === '') return
-      const current = entries.get(sessionId)
-      if (text === null || text === '') {
-        if (current === undefined) return
-        current.stop?.()
-        entries.delete(sessionId)
-        return
+    set(owner, sessionId, text) {
+      if (disposed) return
+      const row = rows.get(owner)
+      if (sessionId === '' || text === null || text === '') {
+        if (row === undefined) return
+        rows.delete(owner)
+      } else {
+        if (row?.sessionId === sessionId && row.text === text) return
+        rows.set(owner, { sessionId, text })
       }
-      if (current !== undefined && current.text === text) return
-      current?.stop?.()
-      const next: { text: string; stop?: () => void } = { text }
-      if (native) next.stop = mountEntry(sessionId, text)
-      entries.set(sessionId, next)
+      sync()
     },
     dispose() {
       if (disposed) return
       disposed = true
       native = false
-      clearRegistrations()
-      entries.clear()
+      rows.clear()
+      sync()
       if (typeof stopInject === 'function') stopInject()
       notify()
     },
@@ -203,12 +196,13 @@ export function ContinueGhost(props: GhostSlotProps & {
     () => props.placeholderBridge?.isNative() ?? false,
   )
 
+  const [ghost] = useState(() => ({}))
   useEffect(() => {
     const bridge = props.placeholderBridge
-    if (!nativePlaceholder || !bridge || sessionId === '') return
-    bridge.set(sessionId, active ? text : null)
-    return () => { bridge.set(sessionId, null) }
-  }, [nativePlaceholder, props.placeholderBridge, sessionId, active, text])
+    if (!nativePlaceholder || !bridge) return
+    bridge.set(ghost, sessionId, active ? text : null)
+    return () => { bridge.set(ghost, sessionId, null) }
+  }, [nativePlaceholder, props.placeholderBridge, ghost, sessionId, active, text])
 
   // Legacy DSH 0.2 fallback: update the placeholder's single direct Text node
   // in place while the composer is empty. Skipped on DSH 0.3+ where the host's
