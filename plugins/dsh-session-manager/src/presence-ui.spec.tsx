@@ -50,6 +50,51 @@ function host(patch: Partial<PresenceHost> = {}): PresenceHost {
 }
 
 
+interface ChainEntry {
+  select?: (owner: { sessionId: string }) => unknown
+  component: (props: { matched: unknown }) => React.ReactNode
+}
+
+/** Real SlotCore declaring DSH 0.3's placeholder chain slot, plus a minimal renderSlotChain outlet. */
+function nativePlaceholderHost() {
+  const core = new SlotCore() as any
+  core.register({
+    name: 'root',
+    children: {
+      [CONTINUE_PLACEHOLDER_SLOT]: { kind: 'chain', scope: 'root', inline: true },
+    },
+  }, () => null)
+  const slots: PlaceholderSlotRegistry = {
+    spec: core.specDynamic.bind(core),
+    register: (spec, component) => core.register(spec, component),
+    inject(key, callback) {
+      let inner = () => {}
+      const sync = () => {
+        inner()
+        inner = () => {}
+        if (core.specDynamic(key) !== undefined) inner = callback() ?? (() => {})
+      }
+      const stopDecl = core.subscribeDeclaration(key, sync)
+      sync()
+      return () => { stopDecl(); inner() }
+    },
+  }
+  function Outlet({ sessionId, fallback }: { sessionId: string; fallback: string }) {
+    useSyncExternalStore(
+      listener => core.subscribe(CONTINUE_PLACEHOLDER_SLOT, listener),
+      () => core.getVersion(CONTINUE_PLACEHOLDER_SLOT),
+      () => core.getVersion(CONTINUE_PLACEHOLDER_SLOT),
+    )
+    for (const entry of core.entriesOfSlot(CONTINUE_PLACEHOLDER_SLOT) as ChainEntry[]) {
+      const matched = entry.select?.({ sessionId })
+      if (matched !== null && matched !== undefined) {
+        return <span data-slot={CONTINUE_PLACEHOLDER_SLOT}>{entry.component({ matched })}</span>
+      }
+    }
+    return <span data-slot={CONTINUE_PLACEHOLDER_SLOT}>{fallback}</span>
+  }
+  return { slots, Outlet }
+}
 
 describe('continue ghost', () => {
   it('replaces the shipped placeholder text on an empty composer and fills the draft on Tab', async () => {
@@ -285,49 +330,9 @@ describe('continue ghost', () => {
 
   it('uses the native conversation.input.placeholder chain slot on DSH 0.3+ without crashing placeholder unmount', async () => {
     await useDom(async dom => {
-      const core = new SlotCore() as any
-      core.register({
-        name: 'root',
-        children: {
-          [CONTINUE_PLACEHOLDER_SLOT]: { kind: 'chain', scope: 'root', inline: true },
-        },
-      }, () => null)
-      const slots: PlaceholderSlotRegistry = {
-        spec: core.specDynamic.bind(core),
-        register: (spec, component) => core.register(spec, component),
-        inject(key, callback) {
-          let inner = () => {}
-          const sync = () => {
-            inner()
-            inner = () => {}
-            if (core.specDynamic(key) !== undefined) inner = callback() ?? (() => {})
-          }
-          const stopDecl = core.subscribeDeclaration(key, sync)
-          sync()
-          return () => { stopDecl(); inner() }
-        },
-      }
+      const { slots, Outlet: PlaceholderChainOutlet } = nativePlaceholderHost()
       const bridge = createContinuePlaceholderBridge(slots)
       expect(bridge.isNative()).toBe(true)
-
-      function PlaceholderChainOutlet({ sessionId, fallback }: { sessionId: string; fallback: string }) {
-        useSyncExternalStore(
-          listener => core.subscribe(CONTINUE_PLACEHOLDER_SLOT, listener),
-          () => core.getVersion(CONTINUE_PLACEHOLDER_SLOT),
-          () => core.getVersion(CONTINUE_PLACEHOLDER_SLOT),
-        )
-        const entries = core.entriesOfSlot(CONTINUE_PLACEHOLDER_SLOT) as Array<{
-          select?: (owner: { sessionId: string }) => unknown
-          component: (props: { matched: unknown }) => React.ReactNode
-        }>
-        for (const entry of entries) {
-          const matched = entry.select?.({ sessionId })
-          if (matched !== null && matched !== undefined) {
-            return <span data-slot={CONTINUE_PLACEHOLDER_SLOT}>{entry.component({ matched })}</span>
-          }
-        }
-        return <span data-slot={CONTINUE_PLACEHOLDER_SLOT}>{fallback}</span>
-      }
 
       const setDraft = vi.fn()
       const model = createContinueModel(host({
@@ -364,10 +369,6 @@ describe('continue ghost', () => {
         const slotSpan = placeholder.querySelector(`[data-slot="${CONTINUE_PLACEHOLDER_SLOT}"]`)
         expect(slotSpan).not.toBeNull()
         expect(slotSpan!.textContent).toBe('继续处理重启验证')
-        // Other sessions still fall back to the shipped prompt.
-        const entries = core.entriesOfSlot(CONTINUE_PLACEHOLDER_SLOT) as Array<{ select?: (o: { sessionId: string }) => unknown }>
-        expect(entries).toHaveLength(1)
-        expect(entries[0]!.select?.({ sessionId: 'other' })).toBeNull()
 
         // Tab still fills the draft via inputActions.
         const editor = dom.window.document.querySelector('[data-composer-input]')!
@@ -379,7 +380,6 @@ describe('continue ghost', () => {
         // Typing unmounts [data-composer-placeholder] and its React-owned slot span cleanly (no removeChild NotFoundError).
         await act(async () => { render('hello') })
         expect(dom.window.document.querySelector('[data-composer-placeholder]')).toBeNull()
-        expect(core.entriesOfSlot(CONTINUE_PLACEHOLDER_SLOT)).toHaveLength(0)
 
         // Clearing draft restores the ghost placeholder again.
         await act(async () => { render('') })
@@ -391,8 +391,104 @@ describe('continue ghost', () => {
     })
   })
 
+  it('keeps every mounted ghost on the native placeholder across concurrent sessions and duplicate views', async () => {
+    await useDom(async dom => {
+      const { slots, Outlet } = nativePlaceholderHost()
+      const bridge = createContinuePlaceholderBridge(slots)
+      const model = createContinueModel(host({
+        rpc: {
+          call: vi.fn(async (_channel: string, _endpoint: string, payload: { sessionId: string }) =>
+            ({ ok: true, value: { text: `继续 ${payload.sessionId}`, seq: 4 } })),
+        },
+      }))
+      const composer = (view: string, sessionId: string) => (
+        <div key={view} data-composer-card={view}>
+          <textarea data-composer-input="true" data-placeholder="发消息或创建任务" />
+          <div data-composer-placeholder="true">
+            <Outlet sessionId={sessionId} fallback="发消息或创建任务" />
+          </div>
+          <ContinueGhost sessionId={sessionId} {...input('')} inputActions={{ setDraft: vi.fn() }} model={model} locale="zh" placeholderBridge={bridge} />
+        </div>
+      )
+      const shown = () => [...dom.window.document.querySelectorAll('[data-composer-placeholder]')].map(node => node.textContent)
+      let root: Root | undefined
+      try {
+        // Main chat and a side panel idle together, plus a second view of the main session.
+        await act(async () => {
+          root = createRoot(dom.window.document.getElementById('root')!)
+          root.render(<>{composer('main', 's1')}{composer('side', 's2')}{composer('mirror', 's1')}</>)
+        })
+        expect(shown()).toEqual(['继续 s1', '继续 s2', '继续 s1'])
+        // Closing one view of s1 keeps the ghost in the view that stays open.
+        await act(async () => { root!.render(<>{composer('main', 's1')}{composer('side', 's2')}</>) })
+        expect(shown()).toEqual(['继续 s1', '继续 s2'])
+        // Closing the side panel leaves the main chat untouched, and a later idle session still gets its ghost.
+        await act(async () => { root!.render(<>{composer('main', 's1')}</>) })
+        expect(shown()).toEqual(['继续 s1'])
+        await act(async () => { root!.render(<>{composer('main', 's1')}{composer('side', 's3')}</>) })
+        expect(shown()).toEqual(['继续 s1', '继续 s3'])
+      } finally {
+        await act(async () => { root?.unmount() })
+        bridge.dispose()
+      }
+    })
+  })
+
+  it('leaves Tab alone while another placeholder entry outranks the ghost', async () => {
+    await useDom(async dom => {
+      const { slots, Outlet } = nativePlaceholderHost()
+      const bridge = createContinuePlaceholderBridge(slots)
+      // Another registrant's guidance at the default priority renders ahead of the ghost.
+      const stopGuide = slots.register(
+        { name: CONTINUE_PLACEHOLDER_SLOT, select: () => '先描述你的计划' },
+        ((props: { readonly matched: string }) => props.matched) as never,
+      )
+      const setDraft = vi.fn()
+      const model = createContinueModel(host({
+        rpc: { call: vi.fn(async () => ({ ok: true, value: { text: '继续处理重启验证', seq: 4 } })) },
+      }))
+      let root: Root | undefined
+      try {
+        await act(async () => {
+          root = createRoot(dom.window.document.getElementById('root')!)
+          root.render(
+            <div data-composer-card="true">
+              <textarea data-composer-input="true" data-placeholder="发消息或创建任务" />
+              <div data-composer-placeholder="true">
+                <Outlet sessionId="s1" fallback="发消息或创建任务" />
+              </div>
+              <ContinueGhost sessionId="s1" {...input('')} inputActions={{ setDraft }} model={model} locale="zh" placeholderBridge={bridge} />
+            </div>,
+          )
+        })
+        const placeholder = dom.window.document.querySelector('[data-composer-placeholder]')!
+        const editor = dom.window.document.querySelector('[data-composer-input]')!
+        const pressTab = () => {
+          const event = new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+          editor.dispatchEvent(event)
+          return event
+        }
+        expect(placeholder.textContent).toBe('先描述你的计划')
+        const hidden = pressTab()
+        expect(hidden.defaultPrevented).toBe(false)
+        expect(setDraft).not.toHaveBeenCalled()
+
+        // Once that guidance withdraws, the ghost is visible and Tab accepts it.
+        await act(async () => { stopGuide() })
+        expect(placeholder.textContent).toBe('继续处理重启验证')
+        const visible = pressTab()
+        expect(visible.defaultPrevented).toBe(true)
+        expect(setDraft).toHaveBeenCalledWith('继续处理重启验证')
+      } finally {
+        await act(async () => { root?.unmount() })
+        bridge.dispose()
+      }
+    })
+  })
+
   it('never clobbers element children inside [data-composer-placeholder] and preserves text node identity on legacy hosts', async () => {
     await useDom(async dom => {
+      const setDraft = vi.fn()
       const model = createContinueModel(host({
         rpc: { call: vi.fn(async () => ({ ok: true, value: { text: '继续', seq: 4 } })) },
       }))
@@ -406,7 +502,7 @@ describe('continue ghost', () => {
                 <span data-slot={CONTINUE_PLACEHOLDER_SLOT}>发消息或创建任务</span>
               </div>
             )}
-            <ContinueGhost sessionId="s" {...input(showPlaceholder ? '' : 'a')} inputActions={{ setDraft: vi.fn() }} model={model} locale="zh" />
+            <ContinueGhost sessionId="s" {...input(showPlaceholder ? '' : 'a')} inputActions={{ setDraft }} model={model} locale="zh" />
           </div>,
         )
       }
@@ -418,6 +514,11 @@ describe('continue ghost', () => {
         const span = dom.window.document.querySelector(`[data-slot="${CONTINUE_PLACEHOLDER_SLOT}"]`)
         expect(span).not.toBeNull()
         expect(span!.textContent).toBe('发消息或创建任务')
+        // The ghost is not what the user sees, so Tab keeps moving focus.
+        const tab = new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+        dom.window.document.querySelector('[data-composer-input]')!.dispatchEvent(tab)
+        expect(tab.defaultPrevented).toBe(false)
+        expect(setDraft).not.toHaveBeenCalled()
         // Unmounting must not throw NotFoundError: removeChild.
         await act(async () => { renderSlotWrapped(false) })
         expect(dom.window.document.querySelector('[data-composer-placeholder]')).toBeNull()
