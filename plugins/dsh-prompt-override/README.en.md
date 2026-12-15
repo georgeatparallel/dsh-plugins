@@ -28,7 +28,7 @@ The plugin does three things:
 
 | Part | What it does |
 | --- | --- |
-| Working contract | Inserts an English contract after the identity: understand before changing, minimal changes, verify after changing, never overstate results, confirm risky operations, call independent tools in parallel, reply concisely in the user's language; the harness's planning mode, permissions and preset restrictions take precedence over the contract |
+| Working contract | Inserts an English contract after the identity: understand before changing, infer real intent from context while respecting settled user trade-offs, minimal changes, verify after changing, never overstate results, confirm risky operations, call independent tools in parallel, reply concisely in the user's language; the harness's planning mode, permissions and preset restrictions take precedence over the contract |
 | Built-in tool guidance | Rewrites the guidance for read, write, edit, glob and grep, adding edit uniqueness, line-number prefixes and parallel searches; bash/pwsh keep their native text with shell discipline appended; guidance for a disabled tool still stays out |
 | DSH development notes | Removes the per-turn DSH source checkout and Web GUI development notes by default; the decision follows the session's agent preset (the official `cordis` preset customizes DSH and keeps them), falling back to the persona and then to keeping them |
 

@@ -73,6 +73,8 @@ describe('rewriteSections', () => {
     const out = rewriteSections(input, defaults)
     expect(names(out).slice(0, 3)).toEqual(['harness:identity', 'deployment:persona-prefix', CORE_SECTION])
     expect(text(out, CORE_SECTION)).toBe(CORE_CONTRACT)
+    expect(CORE_CONTRACT).toContain('Infer real intent in ongoing projects')
+    expect(CORE_CONTRACT).toContain('respect deliberate trade-offs the user has already settled')
     expect(out.sections.find(s => s.name === CORE_SECTION)?.interpolate).toBe(false)
     expect(out.contexts).toBe(input.contexts)
     expect(out.variables).toBe(input.variables)
