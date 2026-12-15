@@ -1446,9 +1446,12 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
   // Unmount (slot collapse, plugin unload): cancel the in-flight request.
   useEffect(() => () => gate.cancel(), [gate])
 
-  // Losing the full scope while the knowledge tab is open closes that tab.
+  // Losing the full scope closes the knowledge tab and forgets it was opened,
+  // so its panel unmounts and widening again waits for a click to remount it.
   useEffect(() => {
-    if (tab === 'knowledge' && effectiveScope !== 'full') setTab('settings')
+    if (effectiveScope === 'full') return
+    if (tab === 'knowledge') setTab('settings')
+    setVisited((current) => current.includes('knowledge') ? current.filter((key) => key !== 'knowledge') : current)
   }, [tab, effectiveScope])
 
   // A test operation the narrower scope no longer lists falls back to search.
@@ -1575,7 +1578,7 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
     label={t('知乎分区', 'Zhihu sections')}
     className="zhihu-tabs"
     items={[firstTab, ...restTabs]} />
-  const panel = (key: Tab, content: ReactNode) => visited.includes(key) || key === tab
+  const panel = (key: Tab, content: ReactNode) => visibleTabs.includes(key) && (visited.includes(key) || key === tab)
     ? <div key={key} id={`zhihu-tabpanel-${key}`} role="tabpanel" aria-labelledby={`zhihu-tab-${key}`}
       hidden={key !== tab} className="dsh-ui-panel">
       {content}
