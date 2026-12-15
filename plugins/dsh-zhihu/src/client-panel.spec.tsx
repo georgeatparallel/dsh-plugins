@@ -9,14 +9,14 @@ import { ZHIHU_CREDENTIAL_REF, type ZhihuToolScope } from './contracts.ts'
 type Credentials = ReturnType<typeof createCredentials>
 type Rpc = ReturnType<typeof createRpc>
 
-function createCredentials(configured: boolean) {
+function createCredentials(configured: boolean, describe?: () => Promise<unknown>) {
   const state = { configured }
   return {
     state,
-    describe: vi.fn(async () => ({
+    describe: vi.fn(describe ?? (async () => ({
       ok: true as const,
       value: { credentials: { [ZHIHU_CREDENTIAL_REF]: { configured: state.configured, writable: true } } },
-    })),
+    }))),
     set: vi.fn(async () => { state.configured = true; return { ok: true as const, value: {} } }),
     unset: vi.fn(async () => { state.configured = false; return { ok: true as const, value: {} } }),
   }
@@ -55,12 +55,17 @@ async function flush(times = 4) {
   }
 }
 
-async function mountPanel(options: { configured?: boolean; scope?: ZhihuToolScope; rpcOptions?: Parameters<typeof createRpc>[0] } = {}) {
+async function mountPanel(options: {
+  configured?: boolean
+  scope?: ZhihuToolScope
+  rpcOptions?: Parameters<typeof createRpc>[0]
+  describe?: () => Promise<unknown>
+} = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  const credentials = createCredentials(options.configured ?? false)
+  const credentials = createCredentials(options.configured ?? false, options.describe)
   const rpc = createRpc({ scope: options.scope, ...options.rpcOptions })
   await act(async () => root.render(<ZhihuSettingsRoot rpc={{ call: rpc.call }} credentials={credentials} />))
   await flush()
@@ -173,6 +178,28 @@ describe('zhihu settings panel tab visibility', () => {
       await flush()
       expect(host.container.querySelector('[role="tabpanel"]:not([hidden])')?.id).toBe('zhihu-tabpanel-settings')
       expect(host.tab('知识库')).toBeUndefined()
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).toBeNull()
+    } finally {
+      await host.unmount()
+    }
+  })
+
+  it('drops the visited knowledge panel when leaving full so a later key does not request bases', async () => {
+    const host = await mountPanel({ scope: 'full', configured: false })
+    try {
+      await host.clickTab('知识库')
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).not.toBeNull()
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(0)
+      await act(async () => { host.scopeTab('search').click() })
+      await flush()
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).toBeNull()
+      const input = host.container.querySelector<HTMLInputElement>('input[aria-label="Access Secret"]')!
+      await act(async () => Simulate.change(input, { target: { value: 'fake-key' } }))
+      await act(async () => host.button('保存')!.click())
+      await flush()
+      expect(host.credentials.state.configured).toBe(true)
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).toBeNull()
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(0)
     } finally {
       await host.unmount()
     }
@@ -237,6 +264,28 @@ describe('zhihu panel unified missing-secret state', () => {
       await act(async () => go!.click())
       await flush()
       expect(host.container.querySelector('[role="tabpanel"]:not([hidden])')?.id).toBe('zhihu-tabpanel-settings')
+    } finally {
+      await host.unmount()
+    }
+  })
+
+  it('shows a retry card and sends no gated requests when credential status cannot be read', async () => {
+    const host = await mountPanel({
+      scope: 'full',
+      describe: async () => ({ ok: false, error: { code: 'internal', message: 'credentials unavailable' } }),
+    })
+    try {
+      await host.clickTab('知识库')
+      const unavailable = host.container.querySelector('[data-testid="zhihu-secret-unavailable"]')
+      expect(unavailable).not.toBeNull()
+      expect(unavailable?.textContent).toContain('读取失败')
+      expect(unavailable?.querySelector('button')?.textContent).toBe('重试')
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(0)
+      await host.clickTab('用量')
+      expect(host.container.querySelector('[data-testid="zhihu-secret-unavailable"]')).not.toBeNull()
+      expect(endpointsOf(host.rpc, 'quota')).toBe(0)
+      await host.clickTab('测试')
+      expect(endpointsOf(host.rpc, 'search')).toBe(0)
     } finally {
       await host.unmount()
     }

@@ -52,7 +52,10 @@ export function ZhihuToolScopeSection(props: {
           disabled={pending} />
       </div>
       <p className="dsh-ui-hint zhihu-tool-scope-hint">
-        {scopeLabel(scope, t)}：{scopeHint(scope, t)}
+        {t(
+          `${SCOPE_LABELS[scope][0]}：${SCOPE_HINTS[scope][0]}`,
+          `${SCOPE_LABELS[scope][1]}: ${SCOPE_HINTS[scope][1]}`,
+        )}
       </p>
       {saveFailed ? <p className="dsh-ui-error" role="alert">{t('保存工具档位失败，请重试。', 'Failed to save the tool scope. Try again.')}</p> : null}
     </>}

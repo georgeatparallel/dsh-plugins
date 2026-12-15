@@ -135,7 +135,9 @@ describe('search sort RPC', () => {
     let requests = 0
     const service = fixture(async (url) => { requests++; return empty(url) })
     expect(await service.call('search', { query: '排序', sortMin: 10 }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
+    expect(await service.call('search', { query: '排序', sortOrder: 'asc' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
     expect(await service.call('global.search', { query: '排序', sortField: 'VoteUpCount' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
+    expect(await service.call('global.search', { query: '排序', sortOrder: 'asc' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
     expect(await service.call('search', { query: '排序', sortField: 'voteupcount' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
     expect(requests).toBe(0)
     await service.dispose()

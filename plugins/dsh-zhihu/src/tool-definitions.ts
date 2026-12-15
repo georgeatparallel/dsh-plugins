@@ -40,9 +40,10 @@ export function executeZhihuResearchAction(
   const options = { ...client, signal }
   const filter = readZhihuGlobalFilter(args)
   if (filter && action !== 'global_search') throw new ZhihuSearchError('INVALID_ARGUMENTS', 'host 和 publishTime 只适用于 global_search。')
-  if (args.sortField !== undefined && action !== 'search') throw new ZhihuSearchError('INVALID_ARGUMENTS', 'sortField 只适用于 search。')
-  if (args.sortField === undefined && (args.sortMin !== undefined || args.sortMax !== undefined)) {
-    throw new ZhihuSearchError('INVALID_ARGUMENTS', 'sortMin 和 sortMax 必须配合 sortField 使用。')
+  const hasSortParam = args.sortField !== undefined || args.sortOrder !== undefined || args.sortMin !== undefined || args.sortMax !== undefined
+  if (hasSortParam && action !== 'search') throw new ZhihuSearchError('INVALID_ARGUMENTS', '排序参数只适用于 search。')
+  if (args.sortField === undefined && (args.sortOrder !== undefined || args.sortMin !== undefined || args.sortMax !== undefined)) {
+    throw new ZhihuSearchError('INVALID_ARGUMENTS', 'sortOrder、sortMin 和 sortMax 必须配合 sortField 使用。')
   }
   if (action === 'search') {
     const sortBy = args.sortField === undefined ? undefined : compileZhihuSortBy(
@@ -116,7 +117,7 @@ export function createZhihuResearchTool(options: ZhihuToolOptions = {}, profile:
       publishTimeOperator: { type: 'string', enum: ['gte', 'gt', 'lte', 'lt', 'eq', 'ne'], description: 'publishTime 比较运算，默认 gte。' },
       model: { type: 'string', description: 'ask 模型：zhida-thinking-1p5（默认，带推理）、zhida-fast-1p5（快速问答）、zhida-agent（深度分析，仅在用户明确指定时选用）；仅在免费额度内调用。' },
       sortField: { type: 'string', enum: [...ZHIHU_SORT_FIELDS], description: 'search 排序字段（区分大小写）：CommentCount 评论数、VoteUpCount 赞同数、EditTime 发布或更新时间、CreateTime 创建时间。' },
-      sortOrder: { type: 'string', enum: [...ZHIHU_SORT_DIRECTIONS], description: 'search 排序方向，默认 desc；none 表示只过滤、保留原排序。' },
+      sortOrder: { type: 'string', enum: [...ZHIHU_SORT_DIRECTIONS], description: 'search 排序方向，默认 desc；none 表示只过滤、保留原排序。须配合 sortField。' },
       sortMin: { type: 'integer', description: 'search 排序字段过滤下界（含），非负整数；时间字段用秒级 Unix 时间戳。须配合 sortField。' },
       sortMax: { type: 'integer', description: 'search 排序字段过滤上界（含），非负整数；时间字段用秒级 Unix 时间戳。须配合 sortField。' },
       ...(knowledge ? { recallScopes: { type: 'array' as const, description: 'knowledge_search 召回范围，默认 public；可加 personal/subscription。', items: { type: 'string' as const, enum: [...ZHIHU_RECALL_SCOPES] } } } : {}),

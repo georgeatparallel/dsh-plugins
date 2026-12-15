@@ -59,7 +59,7 @@ dsh plugin --profile web add @klarkxy/dsh-zhihu
 
 站内搜索与全网搜索无匹配结果时返回空列表；上游提供说明原因时会一并展示。
 
-三条技能路由 `zhihu-deep-research`、`zhihu-observation`、`zhihu-recent-briefing` 只在「调研」或「全部」档、且宿主提供 skills 服务时加载。没有该服务时，这个插入件会保持未启动，两个工具仍由工具包注册。
+三条技能路由 `zhihu-deep-research`、`zhihu-observation`、`zhihu-recent-briefing` 只在「调研」或「全部」档、且宿主提供 skills 服务时加载。没有该服务时，这个插入件会保持未启动。`zhihu_study` 与 `zhihu_study_report` 也只在「调研」或「全部」档由工具包注册；默认的「搜索」档不注册这两个工具。
 
 ## 深度研究、知乎观察、近况速览
 

@@ -283,6 +283,7 @@ describe('zhihu_research search sorting', () => {
     const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
     // Cross-field rules the schema cannot express surface INVALID_ARGUMENTS from the action dispatcher.
     await expect(execute({ action: 'search', query: 'q', sortMin: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    await expect(execute({ action: 'search', query: 'q', sortOrder: 'asc' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     await expect(execute({ action: 'search', query: 'q', sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     await expect(execute({ action: 'search', query: 'q', sortField: 'VoteUpCount', sortMin: 100, sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     // Enum violations are rejected even earlier by the schema validation inside defineTool.
@@ -297,15 +298,17 @@ describe('zhihu_research search sorting', () => {
     const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
     for (const action of ['global_search', 'hot_list', 'ask', 'knowledge_search'] as const) {
       await expect(execute({ action, query: 'q', sortField: 'VoteUpCount' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+      await expect(execute({ action, query: 'q', sortOrder: 'asc' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
     }
     expect(fetcher).not.toHaveBeenCalled()
   })
 
   it('exposes the sort parameters in the tool schema', () => {
     const tool = createZhihuResearchTool({ env: ENV })
-    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; type?: string }> }
+    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; type?: string; description?: string }> }
     expect(schema.properties?.sortField?.enum).toEqual(['CommentCount', 'VoteUpCount', 'EditTime', 'CreateTime'])
     expect(schema.properties?.sortOrder?.enum).toEqual(['asc', 'desc', 'none'])
+    expect(schema.properties?.sortOrder?.description).toContain('须配合 sortField')
     expect(schema.properties?.sortMin?.type).toBe('integer')
     expect(schema.properties?.sortMax?.type).toBe('integer')
   })

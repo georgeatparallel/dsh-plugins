@@ -18,6 +18,7 @@ async function renderSection(props: {
   loadFailed?: boolean
   pending?: boolean
   saveFailed?: boolean
+  locale?: 'zh' | 'en'
   onChange?: (next: ZhihuToolScope) => void
 }): Promise<Harness> {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -25,7 +26,7 @@ async function renderSection(props: {
   document.body.append(container)
   const root = createRoot(container)
   const onChange = props.onChange ?? (() => {})
-  await act(async () => root.render(<ZhihuLocaleContext.Provider value="zh">
+  await act(async () => root.render(<ZhihuLocaleContext.Provider value={props.locale ?? 'zh'}>
     <ZhihuToolScopeSection
       scope={props.scope}
       loadFailed={props.loadFailed ?? false}
@@ -59,6 +60,16 @@ describe('zhihu tool scope controlled section', () => {
       expect(host.container.textContent).toContain('调研：另加深度研究、观察、近况速览和报告导出。')
       expect(host.container.textContent).not.toContain('搜索：知乎/全网搜索')
       expect(host.container.textContent).not.toContain('全部：另加知识库检索')
+    } finally {
+      await unmount(host)
+    }
+  })
+
+  it('uses an ascii colon between the english scope name and its hint', async () => {
+    const host = await renderSection({ scope: 'search', locale: 'en' })
+    try {
+      expect(host.container.textContent).toContain('Search: Zhihu/web search, hot list, and Zhida answers.')
+      expect(host.container.textContent).not.toMatch(/[a-zA-Z]：/)
     } finally {
       await unmount(host)
     }

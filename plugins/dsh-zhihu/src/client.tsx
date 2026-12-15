@@ -482,6 +482,26 @@ export function useZhihuAccessSecret(credentials: CredentialsApi): AccessSecretH
   return { state, reload }
 }
 
+/**
+ * Key-gated surfaces stay unmounted until describe confirms a key.
+ * A failed read shows this card instead of firing quota or knowledge requests.
+ */
+export function ZhihuSecretUnavailable(props: { error: ClientText; onRetry(): void }): ReactNode {
+  const t = useT()
+  return (
+    <div className="dsh-ui-empty zhihu-secret-missing" data-testid="zhihu-secret-unavailable">
+      <p className="dsh-ui-error" role="alert">
+        {t(`读取失败：${clientText(props.error, t)}`, `Could not load: ${clientText(props.error, t)}`)}
+      </p>
+      <div className="dsh-ui-actions">
+        <ZhihuButton onClick={props.onRetry}>
+          {t('重试', 'Retry')}
+        </ZhihuButton>
+      </div>
+    </div>
+  )
+}
+
 /** Neutral card for key-gated surfaces while no Access Secret is configured. */
 export function ZhihuSecretMissing(props: { onGoSettings(): void }): ReactNode {
   const t = useT()
@@ -1583,9 +1603,13 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
     : null
   // Key-gated surfaces render nothing that fires a request until the describe
   // read lands; a missing key swaps in the neutral card with a way out.
+  const secretState = accessSecret.state
   const secretGate = (node: ReactNode): ReactNode => {
-    if (accessSecret.state.status === 'loading') {
+    if (secretState.status === 'loading') {
       return <p className="dsh-ui-hint" role="status">{t('正在读取凭证状态…', 'Loading credential status…')}</p>
+    }
+    if (secretState.status === 'error') {
+      return <ZhihuSecretUnavailable error={secretState.error} onRetry={() => { void accessSecret.reload() }} />
     }
     if (secretKnownMissing) return <ZhihuSecretMissing onGoSettings={() => onTabChange('settings')} />
     return node
@@ -1685,7 +1709,7 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
         {secretGate(<ZhihuQuotaSection rpc={rpc} refreshNonce={usageRefreshNonce} />)}
         <UsageSection rpc={rpc} refreshNonce={usageRefreshNonce} />
       </Fragment>)}
-      {panel('knowledge', secretGate(<KnowledgeSection rpc={rpc} />))}
+      {effectiveScope === 'full' ? panel('knowledge', secretGate(<KnowledgeSection rpc={rpc} />)) : null}
       {panel('test', secretGate(testPanel))}
     </section>
   )
