@@ -178,6 +178,35 @@ describe('zhihu settings panel tab visibility', () => {
     }
   })
 
+  it('drops the knowledge panel outside full and never fetches its bases there', async () => {
+    const host = await mountPanel({ scope: 'full', configured: false })
+    try {
+      await host.clickTab('知识库')
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).not.toBeNull()
+      await act(async () => { host.scopeTab('search').click() })
+      await flush()
+      // Saving the key lifts the secret gate; nothing outside the scope may mount behind it.
+      const input = host.container.querySelector<HTMLInputElement>('input[aria-label="Access Secret"]')!
+      await act(async () => changeValue(input, { target: { value: 'fake-key' } }))
+      await act(async () => host.button('保存')!.click())
+      await flush()
+      expect(host.credentials.state.configured).toBe(true)
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(0)
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).toBeNull()
+      expect(host.container.querySelector('[aria-labelledby="zhihu-tab-knowledge"]')).toBeNull()
+      // Widening again brings the tab back, and its panel waits for a click.
+      await act(async () => { host.scopeTab('full').click() })
+      await flush()
+      expect(host.tab('知识库')).toBeTruthy()
+      expect(host.container.querySelector('#zhihu-tabpanel-knowledge')).toBeNull()
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(0)
+      await host.clickTab('知识库')
+      expect(endpointsOf(host.rpc, 'knowledge.bases')).toBe(1)
+    } finally {
+      await host.unmount()
+    }
+  })
+
   it('filters the test operations by scope and resets an unavailable selection', async () => {
     const host = await mountPanel({ scope: 'full', configured: true })
     try {
