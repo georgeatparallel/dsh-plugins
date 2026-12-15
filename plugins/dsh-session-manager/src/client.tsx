@@ -28,7 +28,13 @@ import { registerAuxiliaryModelSettings } from '@klarkxy/dsh-plugin-kit/auxiliar
 import { createModelSettingsSubscriber, mountModelSettingsChanges } from '@klarkxy/dsh-plugin-kit/model-settings-client'
 import { modelCatalogInject, type ModelCatalogClient, readModelCatalog } from '@klarkxy/dsh-model-route'
 import type { RenderFactorySlot } from '@klarkxy/dsh-plugin-kit/model-picker'
-import { ContinueGhost, WelcomeBackCard, type WelcomeBackTurn } from './presence-panel.tsx'
+import {
+  ContinueGhost,
+  createContinuePlaceholderBridge,
+  WelcomeBackCard,
+  type PlaceholderSlotRegistry,
+  type WelcomeBackTurn,
+} from './presence-panel.tsx'
 import {
   AgentActionsSettings,
   AutoContinueSettings,
@@ -151,6 +157,8 @@ export function apply(ctx: Context): void {
         />
       ))
     )))
+    const placeholderBridge = createContinuePlaceholderBridge(client.slots as PlaceholderSlotRegistry)
+    stops.push(() => placeholderBridge.dispose())
     stops.push(client.slots.inject(CONTINUE_GHOST_SLOT, () => (
       client.slots.register({
         name: CONTINUE_GHOST_SLOT,
@@ -165,6 +173,7 @@ export function apply(ctx: Context): void {
           inputActions={(props as { inputActions?: never }).inputActions}
           locale={useLiveLocale(client.locale)}
           model={continues}
+          placeholderBridge={placeholderBridge}
         />
       ))
     )))

@@ -1,8 +1,124 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, IconCloseFillRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { CONTINUE_PLACEHOLDER_SLOT } from './contracts.ts'
 import type { ContinueModel, WelcomeBackModel } from './presence-model.ts'
 import { FREE_CHAT_ROOT } from './styles.ts'
 import { compactedText, failureText, idleText, uiText, type CopyLocale } from './ui-copy.ts'
+
+/** Host slot registry surface used to drive DSH 0.3+'s native placeholder chain slot. */
+export interface PlaceholderSlotRegistry {
+  inject(key: string, callback: () => (() => void) | void): () => void
+  register(spec: Record<string, unknown>, render: (props: never) => unknown): () => void
+  spec?(key: string): { readonly kind?: string } | undefined
+}
+
+/** Reactive bridge that routes active ghost text into `conversation.input.placeholder` on DSH 0.3+. */
+export interface ContinuePlaceholderBridge {
+  isNative(): boolean
+  subscribe(listener: () => void): () => void
+  set(sessionId: string, text: string | null): void
+  dispose(): void
+}
+
+const CONTINUE_PLACEHOLDER_PRIORITY = 10
+
+export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry): ContinuePlaceholderBridge {
+  let native = false
+  let disposed = false
+  const listeners = new Set<() => void>()
+  const entries = new Map<string, { text: string; stop?: () => void }>()
+
+  const notify = () => {
+    for (const listener of listeners) listener()
+  }
+
+  const clearRegistrations = () => {
+    for (const entry of entries.values()) {
+      entry.stop?.()
+      entry.stop = undefined
+    }
+  }
+
+  const mountEntry = (sessionId: string, text: string): (() => void) | undefined => {
+    if (!native || disposed) return undefined
+    try {
+      return slots.register(
+        {
+          name: CONTINUE_PLACEHOLDER_SLOT,
+          priority: CONTINUE_PLACEHOLDER_PRIORITY,
+          select: (owner: { readonly sessionId?: string }) => (owner?.sessionId === sessionId ? text : null),
+        },
+        ((props: { readonly matched: string }) => props.matched) as never,
+      )
+    } catch {
+      return undefined
+    }
+  }
+
+  const stopInject = slots.inject(CONTINUE_PLACEHOLDER_SLOT, () => {
+    if (disposed) return
+    // Only take ownership through the chain slot when the host actually declares it.
+    if (typeof slots.spec !== 'function' || slots.spec(CONTINUE_PLACEHOLDER_SLOT)?.kind !== 'chain') return
+    native = true
+    for (const [sessionId, entry] of entries) {
+      entry.stop?.()
+      entry.stop = mountEntry(sessionId, entry.text)
+    }
+    notify()
+    return () => {
+      native = false
+      clearRegistrations()
+      notify()
+    }
+  })
+
+  return {
+    isNative: () => native,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    set(sessionId, text) {
+      if (disposed || sessionId === '') return
+      const current = entries.get(sessionId)
+      if (text === null || text === '') {
+        if (current === undefined) return
+        current.stop?.()
+        entries.delete(sessionId)
+        return
+      }
+      if (current !== undefined && current.text === text) return
+      current?.stop?.()
+      const next: { text: string; stop?: () => void } = { text }
+      if (native) next.stop = mountEntry(sessionId, text)
+      entries.set(sessionId, next)
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      native = false
+      clearRegistrations()
+      entries.clear()
+      if (typeof stopInject === 'function') stopInject()
+      notify()
+    },
+  }
+}
+
+const noopSubscribe = () => () => {}
+
+/**
+ * Legacy DSH 0.2 hosts render the placeholder as one direct Text node inside
+ * `[data-composer-placeholder]`. Mutating that Text node's `.data` preserves
+ * React's child node identity (preventing `NotFoundError: removeChild`), while
+ * refusing containers with element children protects DSH 0.3+'s slot wrapper.
+ */
+function directPlaceholderTextNode(placeholder: Element): Text | null {
+  if (placeholder.firstElementChild !== null) return null
+  if (placeholder.childNodes.length !== 1) return null
+  const first = placeholder.firstChild
+  return first !== null && first.nodeType === 3 ? (first as Text) : null
+}
 
 /** Narrow slot standard props the components rely on; the host keeps the real types. */
 export interface GhostInputState {
@@ -38,6 +154,7 @@ export interface GhostSlotProps {
 export function ContinueGhost(props: GhostSlotProps & {
   model: ContinueModel
   locale: CopyLocale
+  placeholderBridge?: ContinuePlaceholderBridge
 }): React.ReactElement | null {
   const sessionId = props.sessionId ?? ''
   const draft = props.useInput?.(state => state.draft) ?? ''
@@ -80,20 +197,34 @@ export function ContinueGhost(props: GhostSlotProps & {
     if (idle && !running && snapshot.text === undefined) props.model.load(sessionId)
   }, [props.model, idle, running, sessionId, snapshot])
 
-  // Replace the shipped placeholder's text while the composer is empty. Class
-  // hashes change per host build, so the DOM contract is the stable data
-  // attributes [data-composer-card] / [data-composer-placeholder]; the editor's
-  // own [data-placeholder] attribute keeps the original text for restore.
+  const nativePlaceholder = useSyncExternalStore(
+    props.placeholderBridge ? props.placeholderBridge.subscribe : noopSubscribe,
+    () => props.placeholderBridge?.isNative() ?? false,
+    () => props.placeholderBridge?.isNative() ?? false,
+  )
+
+  useEffect(() => {
+    const bridge = props.placeholderBridge
+    if (!nativePlaceholder || !bridge || sessionId === '') return
+    bridge.set(sessionId, active ? text : null)
+    return () => { bridge.set(sessionId, null) }
+  }, [nativePlaceholder, props.placeholderBridge, sessionId, active, text])
+
+  // Legacy DSH 0.2 fallback: update the placeholder's single direct Text node
+  // in place while the composer is empty. Skipped on DSH 0.3+ where the host's
+  // `conversation.input.placeholder` chain slot renders the ghost via React.
   const anchorRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    if (!active) return
+    if (!active || nativePlaceholder) return
     const anchor = anchorRef.current
     const card = anchor?.closest('[data-composer-card]') ?? document.querySelector('[data-composer-card]')
     if (!card) return
     const write = () => {
       const placeholder = card.querySelector('[data-composer-placeholder]')
-      if (placeholder !== null && placeholder.textContent !== latest.current.text) {
-        placeholder.textContent = latest.current.text
+      if (placeholder === null) return
+      const textNode = directPlaceholderTextNode(placeholder)
+      if (textNode !== null && textNode.data !== latest.current.text) {
+        textNode.data = latest.current.text
       }
     }
     write()
@@ -102,13 +233,14 @@ export function ContinueGhost(props: GhostSlotProps & {
     return () => {
       observer.disconnect()
       const placeholder = card.querySelector('[data-composer-placeholder]')
+      const textNode = placeholder === null ? null : directPlaceholderTextNode(placeholder)
       const original = card.querySelector('[data-composer-input]')?.getAttribute('data-placeholder')
       // Only undo our own write; a genuinely different placeholder stays.
-      if (placeholder !== null && typeof original === 'string' && placeholder.textContent === latest.current.text) {
-        placeholder.textContent = original
+      if (textNode !== null && typeof original === 'string' && textNode.data === latest.current.text) {
+        textNode.data = original
       }
     }
-  }, [active, text])
+  }, [active, text, nativePlaceholder])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
