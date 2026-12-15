@@ -28,8 +28,6 @@ function argsView(fields: Record<string, unknown>): ToolArgsView {
 
 function domFixture() {
   const dom = new JSDOM('<div id="root"></div>')
-  // polyfill toggles on the focused element; inert no-ops keep the polyfill
-  // quiet without masking real errors.
   const previous = new Map<string, unknown>()
   for (const [key, value] of Object.entries({
     window: dom.window, document: dom.window.document,

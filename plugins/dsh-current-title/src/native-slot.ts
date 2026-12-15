@@ -143,6 +143,18 @@ export function createNativeTitleSlot(options: {
           throw error
         }
       }
+      const evictOccupant = async (error: unknown) => {
+        const occupied = occupiedProviderId(error)
+        if (!occupied) throw error
+        const entry = findLoaderEntry(options.loader, occupied)
+        if (!entry) throw error
+        if (!entryDisabled(entry)) return displaceAndRegister(entry, error)
+        // A !!js row re-evaluates lazily, so it can read disabled while its
+        // fiber still holds the slot; an empty update applies that state
+        // without rewriting the row.
+        await options.loader.update(entry.id, {})
+        return registerProvider()
+      }
       const nativeEntry = findLoaderEntry(options.loader, 'session-title-first-prompt-llm')
       if (nativeEntry && !entryDisabled(nativeEntry)) {
         // Loader groups start entries concurrently. A still-importing entry has
@@ -151,19 +163,23 @@ export function createNativeTitleSlot(options: {
         await nativeEntry.refresh?.()
       }
       if (nativeEntry && !entryDisabled(nativeEntry)) {
-        return displaceAndRegister(
-          nativeEntry,
-          new Error('session-title loader entry changed while disabling the native first-prompt provider'),
-        )
+        try {
+          return await displaceAndRegister(
+            nativeEntry,
+            new Error('session-title loader entry changed while disabling the native first-prompt provider'),
+          )
+        } catch (error) {
+          // The native row was not the real occupant: displaceAndRegister
+          // already rolled it back, so evict the actual occupant instead.
+          const occupied = occupiedProviderId(error)
+          if (!occupied || findLoaderEntry(options.loader, occupied) === nativeEntry) throw error
+          return evictOccupant(error)
+        }
       }
       try {
         return registerProvider()
       } catch (error) {
-        const occupied = occupiedProviderId(error)
-        if (!occupied) throw error
-        const entry = findLoaderEntry(options.loader, occupied)
-        if (!entry || entryDisabled(entry)) throw error
-        return displaceAndRegister(entry, error)
+        return evictOccupant(error)
       }
     },
   }

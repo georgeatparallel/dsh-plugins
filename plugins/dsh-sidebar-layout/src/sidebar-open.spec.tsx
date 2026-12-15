@@ -133,7 +133,6 @@ describe('open_sidebar host validation and execution', () => {
 
     const def = createSidebarOpenToolDefinition(deps)
     expect(def.name).toBe(SIDEBAR_OPEN_TOOL)
-    expect(def.guidance).toEqual({ order: 'DELIVERABLE_FILE_REFERENCES', text: SIDEBAR_OPEN_PROMPT })
     expect((def as { hostEffect?: string }).hostEffect).toBe('read-only')
     const output = def.output as { presentationMeta: (args: unknown, value: unknown) => unknown }
     expect(output.presentationMeta({}, fileResult)).toEqual({ tool: SIDEBAR_OPEN_TOOL, ...fileResult })
@@ -167,8 +166,72 @@ describe('open_sidebar host validation and execution', () => {
     }
     installSidebarOpenHost(ctx as never)
     expect(tools.has(SIDEBAR_OPEN_TOOL)).toBe(true)
-    expect(tools.get(SIDEBAR_OPEN_TOOL)?.guidance).toEqual({ order: 'DELIVERABLE_FILE_REFERENCES', text: SIDEBAR_OPEN_PROMPT })
     for (const stop of disposers) stop()
+    expect(tools.size).toBe(0)
+  })
+
+  it('registers and disposes the filtered open_sidebar system prompt section with the tool', () => {
+    type PromptContribution = {
+      name: string
+      order: number
+      text: (context?: { scope?: unknown; agent?: { session?: unknown } } | undefined) => string
+    }
+    const tools = new Map<string, Record<string, unknown>>()
+    const disposers: Array<() => void> = []
+    const sections: PromptContribution[] = []
+    let promptDisposed = false
+    let toolLookup: () => unknown = () => tools.get(SIDEBAR_OPEN_TOOL)
+    const scopedHost = {
+      tools: {
+        get: () => toolLookup(),
+        register: (def: Record<string, unknown>) => {
+          tools.set(String(def.name), def)
+          return () => tools.delete(String(def.name))
+        },
+      },
+      systemPrompt: {
+        getSectionOrder: (name: string) => name === 'DELIVERABLE_FILE_REFERENCES' ? 650 : 0,
+        section(contribution: PromptContribution) {
+          sections.push(contribution)
+          return () => {
+            promptDisposed = true
+          }
+        },
+      },
+      fs: {
+        lstat: async () => undefined,
+        resolve: async (p: string) => p,
+        stat: async () => undefined,
+        processPath: (t: unknown) => String(t),
+      },
+      effect(run: () => () => void) {
+        disposers.push(run())
+      },
+    }
+    const ctx = {
+      inject(_deps: readonly string[], cb: (s: unknown) => void) {
+        cb(scopedHost)
+      },
+    }
+    installSidebarOpenHost(ctx as never)
+    expect(tools.has(SIDEBAR_OPEN_TOOL)).toBe(true)
+    expect(sections).toHaveLength(1)
+    const section = sections[0]!
+    expect(section.name).toBe('dsh-sidebar-layout:open-sidebar')
+    expect(section.order).toBe(651)
+
+    const scope = {}
+    const topLevel = { scope, agent: { session: { header: { delegationDepth: 0 } } } }
+    expect(section.text(topLevel)).toBe(SIDEBAR_OPEN_PROMPT)
+    expect(section.text({ scope, agent: { session: { header: { delegationDepth: 1 } } } })).toBe('')
+
+    toolLookup = () => undefined
+    expect(section.text(topLevel)).toBe('')
+    toolLookup = () => { throw new Error('tool registry unavailable') }
+    expect(section.text(topLevel)).toBe('')
+
+    for (const stop of disposers) stop()
+    expect(promptDisposed).toBe(true)
     expect(tools.size).toBe(0)
   })
 })

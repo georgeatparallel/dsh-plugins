@@ -45,10 +45,11 @@ export function bindEditHost(client: EditClient): EditHost {
       if (!response.ok) throw new HostOperationError('session/attachment-invalid')
       return response.json()
     },
-    attachment: async request => {
+    get attachment() {
       const remote = readRemoteSession(client)
-      if (typeof remote?.attachment !== 'function') throw new HostOperationError('session/lifecycle-unavailable')
-      return remote.attachment(request)
+      return typeof remote?.attachment === 'function'
+        ? (request: { sessionId: string; attachmentId: string }) => remote.attachment!(request)
+        : undefined
     },
   }
 }

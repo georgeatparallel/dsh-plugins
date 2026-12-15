@@ -11,6 +11,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { isSubagentSession } from '@klarkxy/dsh-plugin-kit/contracts'
 import type { PluginLogger } from '@klarkxy/dsh-plugin-kit/logger'
 import {
   MAX_SIDEBAR_URL_LENGTH,
@@ -222,10 +223,6 @@ export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): SidebarO
   const definition = defineTool({
     name: SIDEBAR_OPEN_TOOL,
     description: "Open an existing file (HTML, Markdown, code, image, PDF, Office, CSV/TSV) or an HTTP(S) URL in the user's right sidebar preview immediately.",
-    guidance: {
-      order: 'DELIVERABLE_FILE_REFERENCES',
-      text: SIDEBAR_OPEN_PROMPT,
-    },
     parameters: {
       path: {
         type: 'string',
@@ -282,10 +279,22 @@ export function createSidebarOpenToolDefinition(deps: SidebarOpenDeps): SidebarO
 
 interface HostServicesFace {
   tools: {
+    get(name: string, scope?: unknown | undefined): unknown
     register(definition: ToolDefinition): () => void
   }
   fs: HostFsServiceLike
   workingDirectory?: WorkingDirectoryServiceLike | undefined
+  systemPrompt?: {
+    getSectionOrder?(name: string): number
+    section?(contribution: {
+      name: string
+      order: number
+      text: (context?: {
+        scope?: unknown | undefined
+        agent?: { session?: unknown } | undefined
+      } | undefined) => string
+    }): () => void
+  } | undefined
 }
 
 /** Attach `open_sidebar` when host services are present. */
@@ -312,7 +321,35 @@ export function installSidebarOpenHost(ctx: Context, logger?: PluginLogger | und
         return () => {}
       }
 
+      let disposePrompt: (() => void) | undefined
+      const systemPrompt = (typeof host.get === 'function'
+        ? host.get('systemPrompt')
+        : host.systemPrompt) as HostServicesFace['systemPrompt']
+      if (typeof systemPrompt?.section === 'function') {
+        try {
+          const baseOrder = typeof systemPrompt.getSectionOrder === 'function'
+            ? systemPrompt.getSectionOrder('DELIVERABLE_FILE_REFERENCES')
+            : 650
+          disposePrompt = systemPrompt.section({
+            name: 'dsh-sidebar-layout:open-sidebar',
+            order: (Number.isFinite(baseOrder) ? baseOrder : 650) + 1,
+            text: (promptCtx = {}) => {
+              if (isSubagentSession(promptCtx.agent?.session)) return ''
+              try {
+                if (host.tools.get(SIDEBAR_OPEN_TOOL, promptCtx.scope) === undefined) return ''
+              } catch {
+                return ''
+              }
+              return SIDEBAR_OPEN_PROMPT
+            },
+          })
+        } catch (error) {
+          logger?.warn('open-sidebar.prompt-failed', 'Could not register open_sidebar system prompt section.', error)
+        }
+      }
+
       return () => {
+        disposePrompt?.()
         disposeTool()
       }
     }, 'sidebar-layout.open-tool')

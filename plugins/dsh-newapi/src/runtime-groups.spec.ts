@@ -199,8 +199,15 @@ function memoryPiAiProviders(llm: ReturnType<typeof memoryLlm>) {
         })
       }
       commit(profile)
-      return Object.assign(() => { llm.routes.delete(id) }, {
-        replace(next: { displayName?: string }) { commit(next) },
+      llm.ops.push({ op: 'register', routes: [id] })
+      return Object.assign(() => {
+        llm.routes.delete(id)
+        llm.ops.push({ op: 'dispose', routes: [] })
+      }, {
+        replace(next: { displayName?: string }) {
+          commit(next)
+          llm.ops.push({ op: 'replace', routes: [id] })
+        },
       })
     },
   }

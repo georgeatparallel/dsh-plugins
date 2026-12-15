@@ -84,9 +84,19 @@ describe('edit content preparation', () => {
     expect(attachment).toHaveBeenCalledWith({ sessionId: 'source', attachmentId: 'image-a' })
   })
 
-  it('fails an image read in the existing style when the endpoint is absent', async () => {
+  it('leaves the image endpoint unavailable when absent at access time', () => {
     const bound = bindEditHost({ get: () => undefined })
-    await expect(bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })).rejects.toMatchObject({ code: 'session/lifecycle-unavailable' })
+    expect(bound.attachment).toBeUndefined()
+  })
+
+  it('picks up the source image endpoint when it appears after binding', async () => {
+    const attachment = vi.fn(async () => ({}))
+    let remote: { attachment?: typeof attachment } | undefined
+    const bound = bindEditHost({ get: () => remote })
+    expect(bound.attachment).toBeUndefined()
+    remote = { attachment }
+    await bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })
+    expect(attachment).toHaveBeenCalledWith({ sessionId: 'source', attachmentId: 'image-a' })
   })
 
   it('binds the source image endpoint and rejects unsupported preview blocks', async () => {
