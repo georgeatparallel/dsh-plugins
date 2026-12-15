@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PROVIDER_ID } from './contracts.ts'
 import {
   captureDisplacement, createNativeTitleSlot, displacementUnchanged, entryDisabled, findLoaderEntry,
-  restoreOwnDisplacement, type LoaderEntry, type LoaderFace, type SessionTitleServiceLike,
+  restoreOwnDisplacement, type LoaderEntry, type LoaderEntryOptions, type LoaderFace, type SessionTitleServiceLike,
 } from './native-slot.ts'
 
 /** Mirrors DSH 0.1.7-rc.2 SessionTitleService.register exclusivity (no extra error stack fields). */
@@ -38,8 +38,8 @@ function loader(
   rows: LoaderEntry[],
   exclusive?: ReturnType<typeof nativeExclusive>,
   occupantId = 'session-title-first-prompt-llm',
-): LoaderFace & { rows: LoaderEntry[]; updates: Array<{ id: string; disabled?: boolean | null }> } {
-  const updates: Array<{ id: string; disabled?: boolean | null }> = []
+): LoaderFace & { rows: LoaderEntry[]; updates: Array<{ id: string; disabled?: LoaderEntryOptions['disabled'] }> } {
+  const updates: Array<{ id: string; disabled?: LoaderEntryOptions['disabled'] }> = []
   return {
     rows,
     updates,
@@ -47,11 +47,14 @@ function loader(
     async update(id, options) {
       updates.push({ id, disabled: options.disabled })
       const entry = rows.find(item => item.id === id)
-      if (entry) entry.options = { ...entry.options, ...options }
+      if (entry) {
+        entry.options = { ...entry.options, ...options }
+        if (Object.hasOwn(options, 'disabled') && options.disabled == null) delete entry.options.disabled
+      }
       if (!exclusive || !entry) return
       const providerId = entry.id === 'session-title-llm' ? occupantId : String(entry.options?.name ?? entry.id)
       if (options.disabled === true) await exclusive.drop(providerId)
-      else if (options.disabled === false && exclusive.occupant() === undefined) {
+      else if (Object.hasOwn(options, 'disabled') && (options.disabled === false || options.disabled == null) && exclusive.occupant() === undefined) {
         exclusive.register({ id: providerId })
       } else if (!Object.hasOwn(options, 'disabled') && entryDisabled(entry)) {
         await exclusive.drop(providerId)
@@ -130,6 +133,75 @@ describe('native title occupancy', () => {
     expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('restored')
     expect(host.rows[0]?.options?.disabled).toBe(false)
     expect(exclusive.occupant()).toBe('session-title-first-prompt-llm')
+  })
+
+  it('restores the original raw expression disabled value', async () => {
+    const exclusive = nativeExclusive('session-title-first-prompt-llm')
+    const disabled = { __jsExpr: 'current-title enabled' }
+    const row: LoaderEntry = {
+      id: 'session-title-llm',
+      options: { name: '@deepseek-ai/dsh-session-title-first-prompt-llm', disabled, config: { targetWords: 5 } },
+    }
+    const host = loader([row], exclusive)
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    const dispose = await slot.occupy(PROVIDER_ID)
+    expect(row.options?.disabled).toBe(true)
+    await dispose()
+    expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('restored')
+    expect(row.options?.disabled).toEqual(disabled)
+    expect(host.updates).toEqual([
+      { id: 'session-title-llm', disabled: true },
+      { id: 'session-title-llm', disabled },
+    ])
+  })
+
+  it('removes the disabled key when the displaced row originally omitted it', async () => {
+    const exclusive = nativeExclusive('session-title-first-prompt-llm')
+    const row: LoaderEntry = {
+      id: 'session-title-llm',
+      options: { name: '@deepseek-ai/dsh-session-title-first-prompt-llm', config: { targetWords: 5 } },
+    }
+    const host = loader([row], exclusive)
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    const dispose = await slot.occupy(PROVIDER_ID)
+    expect(row.options?.disabled).toBe(true)
+    await dispose()
+    expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('restored')
+    expect(Object.hasOwn(row.options ?? {}, 'disabled')).toBe(false)
+    expect(host.updates).toEqual([
+      { id: 'session-title-llm', disabled: true },
+      { id: 'session-title-llm', disabled: null },
+    ])
+    expect(exclusive.occupant()).toBe('session-title-first-prompt-llm')
+  })
+
+  it('does not restore over a disabled value changed during occupancy', async () => {
+    const exclusive = nativeExclusive('session-title-first-prompt-llm')
+    const row: LoaderEntry = { ...firstPrompt, options: { ...firstPrompt.options } }
+    const host = loader([row], exclusive)
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    const dispose = await slot.occupy(PROVIDER_ID)
+    const changed = { __jsExpr: 'changed during occupancy' }
+    row.options = { ...row.options, disabled: changed }
+    await dispose()
+    expect(await restoreOwnDisplacement(host, slot.displacement)).toBe('skipped')
+    expect(row.options?.disabled).toEqual(changed)
+    expect(host.updates).toEqual([{ id: 'session-title-llm', disabled: true }])
   })
 
   it('does not overwrite a declaratively disabled native row', async () => {
@@ -237,6 +309,66 @@ describe('native title occupancy', () => {
     expect(await restoreOwnDisplacement(host, snapshot)).toBe('skipped')
     expect(host.updates.every(item => item.id !== 'other-title')).toBe(true)
     expect(other.options?.disabled).toBe(true)
+  })
+
+  it('reverts the original raw disabled value when post-disable verification fails', async () => {
+    const exclusive = nativeExclusive()
+    const disabled = { __jsExpr: 'native toggle' }
+    const row: LoaderEntry = {
+      id: 'session-title-llm',
+      options: { name: '@deepseek-ai/dsh-session-title-first-prompt-llm', disabled, config: { targetWords: 5 } },
+    }
+    const host = loader([row], exclusive)
+    const hostUpdate = host.update.bind(host)
+    let corrupt = true
+    host.update = async (id, options) => {
+      const result = await hostUpdate(id, options)
+      if (corrupt && options.disabled === true) {
+        corrupt = false
+        row.options = { ...row.options, config: { targetWords: 9 } }
+      }
+      return result
+    }
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    await expect(slot.occupy(PROVIDER_ID)).rejects.toThrow('loader entry changed')
+    expect(row.options?.disabled).toEqual(disabled)
+    expect(host.updates).toEqual([
+      { id: 'session-title-llm', disabled: true },
+      { id: 'session-title-llm', disabled },
+    ])
+    expect(exclusive.occupant()).toBeUndefined()
+  })
+
+  it('leaves a concurrently changed disabled value alone when post-disable verification fails', async () => {
+    const exclusive = nativeExclusive()
+    const row: LoaderEntry = { ...firstPrompt, options: { ...firstPrompt.options } }
+    const changed = { __jsExpr: 'changed during disable' }
+    const host = loader([row], exclusive)
+    const hostUpdate = host.update.bind(host)
+    let corrupt = true
+    host.update = async (id, options) => {
+      const result = await hostUpdate(id, options)
+      if (corrupt && options.disabled === true) {
+        corrupt = false
+        row.options = { ...row.options, disabled: changed, config: { targetWords: 9 } }
+      }
+      return result
+    }
+    const slot = createNativeTitleSlot({
+      automatic: () => 'all-prompts' as const,
+      sessionTitle: exclusive as unknown as SessionTitleServiceLike,
+      loader: host,
+      generate: async () => ({ title: 't', messageSeqs: [] }),
+    })
+    await expect(slot.occupy(PROVIDER_ID)).rejects.toThrow('loader entry changed')
+    expect(row.options?.disabled).toEqual(changed)
+    expect(host.updates).toEqual([{ id: 'session-title-llm', disabled: true }])
+    expect(exclusive.occupant()).toBeUndefined()
   })
 
   it('maps the native first-prompt occupant onto the session-title-llm loader row', () => {
