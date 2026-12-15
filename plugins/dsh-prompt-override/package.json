@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-prompt-override",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Prompt Override: adds a working contract to DSH's native system prompt and rewrites its terse built-in tool guidance, in every session.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -86,6 +86,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "77a4956bb5c53e0cef27d1eb4c153cede532a9a8729cdc563276c7ad86d80d92"
+    "contentHash": "10052c4955e56d2049b5c2e70a4f66498e07c40cebf959127ae99908bf8c37ce"
   }
 }

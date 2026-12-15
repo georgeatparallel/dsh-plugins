@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-current-title",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "description": "Auto Title: keep session titles following the latest task; names you set by hand stay put.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -134,6 +134,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "f7467832c6d56995f1c572e76c99b90d5e87c6de4f94ad9e1054b2aba0559d59"
+    "contentHash": "6ef8f8b03e50ad21e2fb6b5966472e18c69aeb3d6295ebe7c2fe2c07ac019488"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-zhihu",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "description": "Search Zhihu and the web, browse hot lists, Zhida, knowledge bases, Q&A, creator data, and drafts, and export local reports for deep research, opinion comparison, and rolling 30-day briefings.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -177,6 +177,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "08f1ac6849670b61dba8c206208bd23253cc06d6dad8f1f3490c15a900e8cce5"
+    "contentHash": "d65a17b7fa4a49ea8b7bafeed2b9fe1f46804d6a54be9f4231f22448e2ee3124"
   }
 }
