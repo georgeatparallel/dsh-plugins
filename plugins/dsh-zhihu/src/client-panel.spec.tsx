@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { describe, expect, it, vi } from 'vitest'
 import { ZhihuSettingsRoot } from './client.tsx'
 import { ZHIHU_CREDENTIAL_REF, type ZhihuToolScope } from './contracts.ts'
@@ -184,7 +184,7 @@ describe('zhihu settings panel tab visibility', () => {
       await host.clickTab('测试')
       const selector = () => host.container.querySelector<HTMLSelectElement>('select[aria-label="测试功能"]')!
       expect(selector().options).toHaveLength(11)
-      await act(async () => Simulate.change(selector(), { target: { value: 'content.comments' } }))
+      await act(async () => changeValue(selector(), { target: { value: 'content.comments' } }))
       await flush()
       expect(selector().value).toBe('content.comments')
       // Narrowing the scope drops the selection back to zhihu search.
@@ -291,7 +291,7 @@ describe('zhihu settings access secret card', () => {
     const host = await mountPanel({ configured: false })
     try {
       const input = host.container.querySelector<HTMLInputElement>('input[aria-label="Access Secret"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'fake-key' } }))
+      await act(async () => changeValue(input, { target: { value: 'fake-key' } }))
       const footer = host.container.querySelector('.dsh-ui-form-footer')!
       const labels = [...footer.querySelectorAll('button')].map(node => node.textContent)
       expect(labels.indexOf('保存')).toBeLessThan(labels.indexOf('清除'))
@@ -318,7 +318,7 @@ describe('zhihu settings access secret card', () => {
       })
       try {
         const input = host.container.querySelector<HTMLInputElement>('input[aria-label="Access Secret"]')!
-        await act(async () => Simulate.change(input, { target: { value: 'bad-key' } }))
+        await act(async () => changeValue(input, { target: { value: 'bad-key' } }))
         await act(async () => host.button('保存')!.click())
         await flush()
         const result = host.container.querySelector('[data-testid="zhihu-verify-result"]')
@@ -338,7 +338,7 @@ describe('zhihu settings access secret card', () => {
     })
     try {
       const input = host.container.querySelector<HTMLInputElement>('input[aria-label="Access Secret"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'some-key' } }))
+      await act(async () => changeValue(input, { target: { value: 'some-key' } }))
       await act(async () => host.button('保存')!.click())
       await flush()
       const result = host.container.querySelector('[data-testid="zhihu-verify-result"]')
