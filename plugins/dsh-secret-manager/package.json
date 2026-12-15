@@ -1,6 +1,6 @@
 {
   "name": "@klarkxy/dsh-secret-manager",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Collect secrets outside chat and use named references with per-session HTTP and shell permissions.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
@@ -144,6 +144,6 @@
     "registry": "https://registry.npmjs.org/"
   },
   "dshRelease": {
-    "contentHash": "69416e5356e1dbffc39554d4dc17e5ac25ea2beeac133b4352ea6df3b1ef1209"
+    "contentHash": "4effa7a2cf547bfb698f807d0dbebc32c4afaf5b4c3fb2191725eb6e8c3039a1"
   }
 }

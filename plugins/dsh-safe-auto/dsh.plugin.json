@@ -1,6 +1,6 @@
 {
   "id": "@klarkxy/dsh-safe-auto",
-  "version": "0.5.16",
+  "version": "0.5.17",
   "main": "src/index.js",
   "description": "Safe Auto: a reviewer model answers native approval requests, Codex auto-review style; only a pass approves that one call. The safe_auto_history tool is registered only while Safe Auto is enabled.",
   "engines": {
