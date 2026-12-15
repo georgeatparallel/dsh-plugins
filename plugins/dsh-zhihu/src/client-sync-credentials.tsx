@@ -220,8 +220,8 @@ export function ZhihuSyncCredentials(props: { credentials: SyncCredentialsApi })
       <h4 className="dsh-ui-heading">{t('知乎发布助手', 'Zhihu publisher')}</h4>
       <p className="dsh-ui-help">
         {t(
-          '发布助手使用另一组应用凭据，与搜索用的 Access Secret 无关。把知乎给出的授权说明粘贴到上面的密钥框即可，两项凭据要写成 ZHIHU_OPENAPI_APP_KEY:"…" 与 ZHIHU_OPENAPI_APP_SECRET:"…" 的形式，用户名会自动填到下面。',
-          'The publisher uses its own app credentials, separate from the search Access Secret. Paste Zhihu’s authorization text into the secret field above — both credentials must be written as ZHIHU_OPENAPI_APP_KEY:"…" and ZHIHU_OPENAPI_APP_SECRET:"…" — and the username fills in below.',
+          '发布助手用另一组凭据，与 Access Secret 无关。可以把知乎给出的整段授权说明直接粘贴到 App Secret。',
+          'The publisher uses separate credentials, unrelated to the Access Secret. You can paste Zhihu’s whole authorization text straight into App Secret.',
         )}{' '}
         <PublisherLink url={ZHIHU_PUBLISHER_URL}>{t('申请凭据', 'Get credentials')}</PublisherLink>
       </p>

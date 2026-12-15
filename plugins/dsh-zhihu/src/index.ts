@@ -12,7 +12,8 @@ import { listZhihuKnowledgeBases, uploadZhihuKnowledgeFile, ZHIHU_KNOWLEDGE_UPLO
 import { type ZhihuClientOptions, type ZhihuSearchExecuted, ZhihuSearchError } from './zhihu-client.ts'
 import { ZhihuResponseCache } from './response-cache.ts'
 import { createZhihuUsageRecorder, resolveDays, zhihuUsageDomainSpec, type ZhihuUsageRecorder } from './usage.ts'
-import { ZHIHU_RPC_CHANNEL, ZHIHU_CREDENTIAL_REF, ZHIHU_SEARCH_EVENT, type ZhihuRpcResult } from './contracts.ts'
+import { ZHIHU_RPC_CHANNEL, ZHIHU_CREDENTIAL_REF, ZHIHU_SEARCH_EVENT, isZhihuToolScope, type ZhihuRpcResult, type ZhihuToolScope } from './contracts.ts'
+import { createMemoryZhihuToolScopeStore, createZhihuToolScopeStore, zhihuSettingsDomainSpec, type ZhihuToolScopeStore } from './tool-scope.ts'
 import { registerHostRpc, type HostRpcContext } from './host-rpc.ts'
 import { bindZhihuWebSearch } from './web-search-provider.ts'
 import { createZhihuSyncService, zhihuSyncDomainSpec, ZHIHU_SYNC_CREDENTIAL_REFS, ZhihuSyncServiceError } from './sync-service.ts'
@@ -28,6 +29,9 @@ export type ZhihuService = {
   usageSummary(days: unknown): Promise<{ days: unknown[] }>
   toolOptions: ZhihuClientOptions & { onExecuted: (event: ZhihuSearchExecuted) => void }
   syncCall?: (endpoint: string, payload: unknown, signal: AbortSignal, caller: 'ui' | 'tool') => Promise<unknown>
+  toolScope(): ZhihuToolScope
+  setToolScope(scope: unknown): Promise<ZhihuToolScope>
+  onToolScopeChange(listener: (scope: ZhihuToolScope) => void): () => void
 }
 
 type Host = Context & HostRpcContext & {
@@ -49,6 +53,7 @@ export function createZhihuService(
   usage: ZhihuUsageRecorder,
   notify: (event: ZhihuSearchExecuted) => void = () => {},
   logger?: PluginLogger,
+  toolScopeStore: ZhihuToolScopeStore = createMemoryZhihuToolScopeStore(),
 ): ZhihuService {
   // Serialize read-modify-write counters; concurrent tools must not lose increments.
   let pendingUsage = Promise.resolve()
@@ -93,6 +98,11 @@ export function createZhihuService(
       const metering = quotaId ? { quotaId } : {}
       try {
         if (endpoint === 'policy.status') return { ok: true, value: resolveZhihuCallPolicy(options.env, options.callPolicy) }
+        if (endpoint === 'tools.scope.get') return { ok: true, value: { scope: toolScopeStore.get() } }
+        if (endpoint === 'tools.scope.set') {
+          if (!isZhihuToolScope(body.scope)) return fail('bad-request', '未知的工具档位。')
+          return { ok: true, value: { scope: await toolScopeStore.set(body.scope) } }
+        }
         if (endpoint === 'usage.summary') { await pendingUsage; return { ok: true, value: { days: await usage.read(resolveDays(body.days)) } } }
         logger?.debug('call.started', 'Executing Zhihu operation.', { endpoint, operation: operation ?? null })
         const query = typeof body.query === 'string' ? body.query : ''
@@ -178,6 +188,9 @@ export function createZhihuService(
   return {
     ...service,
     run,
+    toolScope: () => toolScopeStore.get(),
+    setToolScope: scope => toolScopeStore.set(scope),
+    onToolScopeChange: listener => toolScopeStore.subscribe(listener),
     async call(endpoint, payload, signal) {
       if (signal.aborted || lifetime.signal.aborted) return fail('cancelled', '请求已取消')
       try { return await run(combined => service.call(endpoint, payload, combined), signal) }
@@ -202,14 +215,19 @@ export async function apply(ctx: Context, config: ZhihuCallPolicyOptions = {}): 
     logger.fault('storage.usage-open-failed', 'Failed to open Zhihu usage storage domain.', error)
     throw error
   })
+  const settingsDomain = await ctx.storageDomain.open(zhihuSettingsDomainSpec).catch(error => {
+    logger.fault('storage.settings-open-failed', 'Failed to open Zhihu settings storage domain.', error)
+    throw error
+  })
+  const toolScopeStore = createZhihuToolScopeStore(settingsDomain.table('settings'))
   const service = createZhihuService({
     callPolicy: config,
     resolveCredential: async () => (await host.credentials.resolve(credentialRef(ZHIHU_CREDENTIAL_REF)))?.value,
   }, createZhihuUsageRecorder(domain.table('daily')), event => {
     const emit = ctx.emit as unknown as (name: string, event: ZhihuSearchExecuted) => void
     emit.call(ctx, ZHIHU_SEARCH_EVENT, event)
-  }, logger)
-  ctx.effect(() => async () => { await service.dispose(); await domain.close() }, 'zhihu.usageDomainClose')
+  }, logger, toolScopeStore)
+  ctx.effect(() => async () => { await service.dispose(); await domain.close(); await settingsDomain.close() }, 'zhihu.usageDomainClose')
   const syncDomain = await ctx.storageDomain.open(zhihuSyncDomainSpec).catch(error => {
     logger.fault('storage.sync-open-failed', 'Failed to open Zhihu sync storage domain.', error)
     throw error

@@ -123,16 +123,15 @@ describe('open platform initial SSR', () => {
     const call = vi.fn()
     const html = renderToStaticMarkup(<ZhihuOpenPlatformSection rpc={{ call }} />)
     expect(call).not.toHaveBeenCalled()
-    // Labels are user copy; the API parameter name moved into the field hint.
+    // Hints carry human guidance only; raw API parameter names never surface.
     expect(html).toContain('主题关键词')
-    expect(html).toContain('query · ')
+    expect(html).toContain('留空按账号画像推荐')
     expect(html).toContain('推荐数量')
-    expect(html).toContain('count · 1–20')
+    expect(html).toContain('1–20')
     expect(html).not.toContain('query：')
-    expect(html).toContain('非全文')
-    // The fine print (OAuth, own-content scope) is folded behind one disclosure row.
-    expect(html).toContain('说明')
-    expect(html).toContain('不自动翻页或重试')
+    expect(html).not.toContain('query · ')
+    expect(html).not.toContain('count · ')
+    expect(html).not.toContain('questionUrl')
     expect(html).not.toContain('下一页</button>')
   })
   it.each([
@@ -161,7 +160,6 @@ describe('open platform initial SSR', () => {
     expect(call).not.toHaveBeenCalled()
     expect(html).toContain('官方每日免费额度')
     expect(html).toContain('全部额度项')
-    expect(html).toContain('不推算余额')
     // The choice list is the official checkbox on a contract card, so it
     // inherits the host's own control and focus appearance.
     expect(html).toContain('type="checkbox"')

@@ -78,10 +78,66 @@ it('tracks optional Tool execution through service unload and flushes its one fa
  let started!:()=>void;const ready=new Promise<void>(resolve=>{started=resolve});let requests=0;
  const service=fixture(async (_url,init)=>{requests++;started();return await new Promise((_resolve,reject)=>init?.signal?.addEventListener('abort',()=>reject(new DOMException('cancelled','AbortError')),{once:true}))});
  const tools:Array<{name:string;execute(args:unknown,ctx:{signal:AbortSignal}):Promise<unknown>}>=[];
- applyTools({zhihu:service,tools:{register:(tool:typeof tools[number])=>tools.push(tool)}} as unknown as Context);
+ applyTools({zhihu:service,effect(setup:()=>unknown){setup()},tools:{register:(tool:typeof tools[number])=>{tools.push(tool);return()=>{}}}} as unknown as Context);
  const tool=tools.find(tool=>tool.name==='zhihu_research')!;
  const outcome=tool.execute({action:'search',query:'卸载中的工具'},{signal:signal()}).then(()=>null,error=>error);
  await ready;await service.dispose();expect(await outcome).toBeInstanceOf(Error);
  expect((await service.usageSummary(1)).days).toEqual([expect.objectContaining({calls:1,failures:1})]);
  await expect(tool.execute({action:'search',query:'关闭后工具'},{signal:signal()})).rejects.toBeDefined();expect(requests).toBe(1);
 });
+
+describe('tool scope RPC', () => {
+  it('reads and writes the tool scope through uncounted endpoints', async () => {
+    const service = fixture(empty)
+    expect(await service.call('tools.scope.get', {}, signal())).toEqual({ ok: true, value: { scope: 'search' } })
+    expect(await service.call('tools.scope.set', { scope: 'full' }, signal())).toEqual({ ok: true, value: { scope: 'full' } })
+    expect(service.toolScope()).toBe('full')
+    expect(await service.call('tools.scope.get', {}, signal())).toEqual({ ok: true, value: { scope: 'full' } })
+    expect((await service.usageSummary(1)).days).toEqual([expect.objectContaining({ calls: 0, failures: 0 })])
+    await service.dispose()
+  })
+
+  it('rejects an invalid scope without changing the stored value', async () => {
+    const service = fixture(empty)
+    for (const scope of ['everything', '', 1, null, undefined]) {
+      expect(await service.call('tools.scope.set', { scope }, signal())).toMatchObject({ ok: false, error: { code: 'bad-request' } })
+    }
+    expect(service.toolScope()).toBe('search')
+    await service.dispose()
+  })
+
+  it('notifies scope subscribers only on effective changes', async () => {
+    const service = fixture(empty)
+    const seen: string[] = []
+    const off = service.onToolScopeChange(scope => seen.push(scope))
+    await service.setToolScope('search')
+    await service.setToolScope('research')
+    await service.setToolScope('research')
+    off()
+    await service.setToolScope('full')
+    expect(seen).toEqual(['research'])
+    await service.dispose()
+  })
+})
+
+describe('search sort RPC', () => {
+  it('passes sort arguments through to the upstream request', async () => {
+    const service = fixture(async (url) => {
+      expect(new URL(url).searchParams.get('SortBy')).toBe('VoteUpCount:desc:(10,)')
+      return empty(url)
+    })
+    const result = await service.call('search', { query: '排序', sortField: 'VoteUpCount', sortMin: 10 }, signal())
+    expect(result).toMatchObject({ ok: true, value: { sortBy: 'VoteUpCount:desc:(10,)' } })
+    await service.dispose()
+  })
+
+  it('rejects invalid sort combinations as invalid-arguments without a request', async () => {
+    let requests = 0
+    const service = fixture(async (url) => { requests++; return empty(url) })
+    expect(await service.call('search', { query: '排序', sortMin: 10 }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
+    expect(await service.call('global.search', { query: '排序', sortField: 'VoteUpCount' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
+    expect(await service.call('search', { query: '排序', sortField: 'voteupcount' }, signal())).toMatchObject({ ok: false, error: { code: 'invalid-arguments' } })
+    expect(requests).toBe(0)
+    await service.dispose()
+  })
+})

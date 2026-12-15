@@ -134,8 +134,11 @@ describe('public zhihu host compatibility', () => {
     expect(html).toContain('知乎凭证设置')
     // The page is mounted on the shared contract, not on a private palette.
     expect(html).toContain('dsh-ui-stack')
-    // Tab labels; the capability list is folded, so "搜索" is no longer in the initial markup.
-    for (const label of ['设置', '用量', '知识库', '测试', '可用能力']) expect(html).toContain(label)
+    // SSR runs no effects, so the scope is unread and the knowledge tab —
+    // gated on the full scope — is not in the initial markup.
+    for (const label of ['设置', '用量', '测试']) expect(html).toContain(label)
+    expect(html).not.toContain('知识库')
+    expect(html).not.toContain('可用能力')
     expect(html).not.toContain('zhihu-open')
     expect(html).not.toContain('zhihu-dock')
     const hosted = renders[0]!({ owner: { Select: MockSelect, Button: MockButton, Input: MockInput } })

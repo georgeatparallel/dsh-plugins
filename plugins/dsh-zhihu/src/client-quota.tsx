@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createZhihuClientState } from './client-state.ts'
 import { requestOpenPlatform, type ZhihuOpenPlatformRpc } from './client-open-platform.tsx'
-import { ZhihuButton, ZhihuDetails } from './client-host-ui.tsx'
+import { ZhihuButton } from './client-host-ui.tsx'
 import { clientText, translator, useT, useZhihuLocale, type ClientText, type Translate } from './client-locale.ts'
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -165,12 +165,6 @@ export function QuotaCharts({ data }: { data: unknown }) {
   const api = t('接口', 'API')
   return <div className="dsh-ui-stack">
     {metered && <p className="dsh-ui-help">{t('蓝条＝该接口还剩自己上限的多少。各接口上限不同，条长不跨行比较。', 'A bar is what an API has left of its own ceiling. Limits differ per API, so lengths are not comparable across rows.')}</p>}
-    <ZhihuDetails title={t('如何阅读', 'How to read this')}>
-      <li>{t('「剩余 / 上限」中的上限是知乎给该接口的总额度，蓝条是其中未消耗的部分。', 'The ceiling in “remaining / ceiling” is the total Zhihu reports for that API, and the bar is the unconsumed part of it.')}</li>
-      <li>{t('已消耗是上限减剩余，因此不单列；官方未返回上限时只显示剩余数字，不画条。', 'Consumed is the ceiling minus the remaining, so it gets no column. With no total returned, only the remaining shows and no bar is drawn.')}</li>
-      <li>{t('不合计不同 API，不推算已用、总额或余额。', 'Different APIs are not summed; used, total and balance are never inferred.')}</li>
-      <li>{t('统计周期以官方定义为准，不把累计数据当作今日用量。', 'Periods follow the official definition; cumulative figures are not treated as today’s usage.')}</li>
-    </ZhihuDetails>
     <div className="zhihu-quota-scroll">
       <table className="zhihu-quota-table">
         <thead>
@@ -200,7 +194,7 @@ export function QuotaCharts({ data }: { data: unknown }) {
   </div>
 }
 
-export function ZhihuQuotaSection({ rpc }: { rpc: ZhihuOpenPlatformRpc }) {
+export function ZhihuQuotaSection({ rpc, refreshNonce = 0 }: { rpc: ZhihuOpenPlatformRpc; refreshNonce?: number }) {
   const state = useRef(createZhihuClientState()).current
   const [snapshot, setSnapshot] = useState<{ data: Record<string, unknown>; timestamp: string } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -219,20 +213,16 @@ export function ZhihuQuotaSection({ rpc }: { rpc: ZhihuOpenPlatformRpc }) {
       } else { setError(outcome.error); setStale(true) }
     })
   }, [rpc, state])
-  useEffect(() => { refresh(); return () => state.cancel() }, [refresh, state])
-  const title = t('官方免费额度用量', 'Official quota')
+  // First visit loads automatically; afterwards the usage tab's one shared
+  // refresh button bumps refreshNonce to trigger the same load.
+  useEffect(() => { refresh(); return () => state.cancel() }, [refresh, state, refreshNonce])
+  const title = t('官方免费额度', 'Official free quota')
   return <section className="dsh-ui-stack" aria-label={title}>
     <h3 className="dsh-ui-heading">{title}</h3>
-    <p className="dsh-ui-help">{t('打开此页时自动查询，不自动重试。', 'Loads when this tab opens; never retried automatically.')}</p>
-    <ZhihuDetails title={t('说明', 'Details')}>
-      <li>{t('仅显示官方返回字段，不补零，不推算费用。', 'Shows only the fields Zhihu returns; nothing is zero-filled or priced.')}</li>
-      <li>{t('官方额度与本地每日调用计数分开，额度查询不计入本地调用次数。', 'Official quota is separate from local daily counts; quota checks are not counted locally.')}</li>
-      <li>{t('调用前查询对应接口的官方免费额度，不设置额外的本地每日次数上限。', 'Each call checks its API’s official free allowance. There is no extra local daily call limit.')}</li>
-    </ZhihuDetails>
-    <div className="dsh-ui-actions">
-      <ZhihuButton variant="primary" disabled={loading} onClick={refresh}>{t('刷新官方额度', 'Refresh quota')}</ZhihuButton>
-      {loading && <ZhihuButton onClick={() => { state.cancel(); setLoading(false); setError(['已取消；晚到的结果将被丢弃。', 'Cancelled; a late response will be discarded.']) }}>{t('取消请求', 'Cancel')}</ZhihuButton>}
-    </div>
+    <p className="dsh-ui-hint">{t('额度由知乎返回，本机不补零、不推算费用。', 'Quotas are returned by Zhihu; nothing is zero-filled locally and no cost is inferred.')}</p>
+    {loading && <div className="dsh-ui-actions">
+      <ZhihuButton onClick={() => { state.cancel(); setLoading(false); setError(['已取消；晚到的结果将被丢弃。', 'Cancelled; a late response will be discarded.']) }}>{t('取消请求', 'Cancel')}</ZhihuButton>
+    </div>}
     {/* The single live region for this section. */}
     <p className={loading ? 'dsh-ui-loading' : 'dsh-ui-hint'} role="status">{loading ? t('正在查询官方额度…', 'Checking official quota…') : !snapshot && !error ? t('等待查询官方额度。', 'Waiting to check official quota.') : ''}</p>
     {error && <p className="dsh-ui-error" role="alert">{clientText(error, t)}</p>}

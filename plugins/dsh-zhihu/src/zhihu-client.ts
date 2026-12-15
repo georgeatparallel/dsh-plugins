@@ -386,6 +386,8 @@ export type ZhihuSearchItem = {
   author: string
   authority: string
   editTime: string
+  /** Creation time (unix seconds as a string); present only when upstream returns a numeric CreateTime. Headline is never shown. */
+  createTime?: string
 }
 
 export function normalizeSearchItem(raw: Record<string, unknown>): ZhihuSearchItem {
@@ -400,5 +402,6 @@ export function normalizeSearchItem(raw: Record<string, unknown>): ZhihuSearchIt
     author: typeof raw.AuthorName === 'string' && raw.AuthorName.length > 0 ? raw.AuthorName : '匿名',
     authority: typeof raw.AuthorityLevel === 'string' && raw.AuthorityLevel.length > 0 ? raw.AuthorityLevel : '?',
     editTime: typeof raw.EditTime === 'number' ? String(raw.EditTime) : '',
+    ...(typeof raw.CreateTime === 'number' ? { createTime: String(raw.CreateTime) } : {}),
   }
 }

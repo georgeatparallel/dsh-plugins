@@ -71,7 +71,6 @@ describe('official quota conservative projection', () => {
       .toEqual(['', 'UsedQuota', 'LifetimeCalls'])
     const html = renderToStaticMarkup(<QuotaCharts data={data} />)
     expect(html).toContain('LifetimeCalls')
-    expect(html).toContain('如何阅读')
     // creator has a remaining but no ceiling; user_data a ceiling but no remaining.
     // Neither row may borrow the other's scale, so no bar is drawn anywhere.
     expect(html).not.toContain('zhihu-quota-track')
@@ -173,18 +172,17 @@ describe('official quota conservative projection', () => {
 })
 
 describe('quota initial SSR and host controls', () => {
-  it('does not request during SSR; explains auto load and separates local counters', () => {
+  it('does not request during SSR; states the no-zero-fill rule up front', () => {
     const call = vi.fn()
     const html = renderToStaticMarkup(<ZhihuQuotaSection rpc={{ call }} />)
     expect(call).not.toHaveBeenCalled()
-    expect(html).toContain('打开此页时自动查询')
-    expect(html).toContain('说明') // local-counter separation lives in the folded details
+    expect(html).toContain('官方免费额度')
+    expect(html).toContain('额度由知乎返回，本机不补零、不推算费用。')
     expect(html).not.toContain('<pre')
   })
-  it('renders the quota action through the official button', () => {
+  it('has no standalone refresh button; the usage tab owns the one shared refresh', () => {
     const html = renderToStaticMarkup(<ZhihuQuotaSection rpc={{ call: vi.fn() }} />)
-    expect(html).toContain('刷新官方额度')
-    expect(html).toContain('type="button"')
+    expect(html).not.toContain('刷新官方额度')
   })
 })
 
@@ -199,11 +197,13 @@ describe('quota mount/request lifecycle via focused hook harness', () => {
       let tree = draw()
       const cleanup = hooks.effects[0]()
       expect(call.mock.calls[0].slice(0, 3)).toEqual([ZHIHU_RPC_CHANNEL, 'quota', {}])
-      const action = (node: ReturnType<typeof draw>, index: number) => {
-        const actions = node.props.children[3]
-        actions.props.children[index].props.onClick()
+      // The usage tab's shared refresh bumps refreshNonce, which re-runs this
+      // effect; the harness re-invokes it directly for the same result.
+      const action = (_node: ReturnType<typeof draw>, _index: number) => {
+        draw()
+        hooks.effects[0]()
       }
-      action(tree, 0) // The button is disabled while pending; a direct refresh still supersedes the first request.
+      action(tree, 0) // A refresh while pending supersedes the first request.
       expect(call.mock.calls[0][3].aborted).toBe(true)
       second.resolve(response({ Items: [{ APIID: 'creator', RemainingQuota: 7 }] })); await flush()
       first.resolve(response({ Items: [{ APIID: 'creator', RemainingQuota: 999 }] })); await flush()

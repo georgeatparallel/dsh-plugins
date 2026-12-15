@@ -13,6 +13,7 @@ import {
   type ZhihuSearchFetcher,
 } from './search-api.ts'
 import { createZhihuResearchTool } from './tool-definitions.ts'
+import { compileZhihuSortBy } from './search-api.ts'
 
 vi.mock('node:fs/promises', async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
@@ -315,6 +316,99 @@ describe('zhihu_research search', () => {
       })
       const result = await executeTool(tool, { query: 'q', count: 1 })
       expect(result.items).toEqual([])
+    })
+  })
+
+  describe('compileZhihuSortBy', () => {
+    it('builds documented SortBy values', () => {
+      expect(compileZhihuSortBy('VoteUpCount')).toBe('VoteUpCount:desc')
+      expect(compileZhihuSortBy('VoteUpCount', 'asc')).toBe('VoteUpCount:asc')
+      expect(compileZhihuSortBy('CommentCount', 'none', 10)).toBe('CommentCount:none:(10,)')
+      expect(compileZhihuSortBy('VoteUpCount', 'asc', 10, 100)).toBe('VoteUpCount:asc:(10,100)')
+      expect(compileZhihuSortBy('EditTime', 'none', 1697408000)).toBe('EditTime:none:(1697408000,)')
+      expect(compileZhihuSortBy('CreateTime', 'desc', undefined, 100)).toBe('CreateTime:desc:(,100)')
+      expect(compileZhihuSortBy('EditTime', 'desc', 0, 0)).toBe('EditTime:desc:(0,0)')
+      // Upstream directions are case-insensitive; the compiler normalizes them.
+      expect(compileZhihuSortBy('VoteUpCount', 'DESC' as never)).toBe('VoteUpCount:desc')
+      expect(compileZhihuSortBy('EditTime', 'None' as never, 5)).toBe('EditTime:none:(5,)')
+    })
+
+    it('rejects invalid fields, directions and bounds', () => {
+      for (const build of [
+        () => compileZhihuSortBy('voteupcount' as never),
+        () => compileZhihuSortBy('PublishTime' as never),
+        () => compileZhihuSortBy('VoteUpCount', 'desc', -1),
+        () => compileZhihuSortBy('VoteUpCount', 'desc', undefined, -5),
+        () => compileZhihuSortBy('VoteUpCount', 'desc', 1.5),
+        () => compileZhihuSortBy('VoteUpCount', 'desc', 100, 10),
+      ]) {
+        expect(build).toThrowError(expect.objectContaining({ code: 'INVALID_ARGUMENTS' }))
+      }
+    })
+  })
+
+  describe('executeZhihuSearch sortBy', () => {
+    const token = { token: 'primarytoken1', source: 'env-primary' as const }
+
+    it('sends an encoded SortBy parameter and echoes it in the result', async () => {
+      const fetcher = makeFetcher((url) => {
+        expect(url).toContain('SortBy=VoteUpCount%3Adesc%3A%2810%2C%29')
+        const u = new URL(url)
+        expect(u.searchParams.get('SortBy')).toBe('VoteUpCount:desc:(10,)')
+        return jsonResponse(ENVELOPE([{ Title: 't', CreateTime: 1690000000 }]))
+      })
+      const result = await executeZhihuSearch('q', 5, { fetcher, env: { ZHIHU_ACCESS_TOKEN: token.token } }, 'VoteUpCount:desc:(10,)')
+      expect(result.sortBy).toBe('VoteUpCount:desc:(10,)')
+      expect(result.items[0]?.createTime).toBe('1690000000')
+    })
+
+    it('omits SortBy and result.sortBy when no sort is given', async () => {
+      const fetcher = makeFetcher((url) => {
+        expect(new URL(url).searchParams.has('SortBy')).toBe(false)
+        return jsonResponse(ENVELOPE([]))
+      })
+      const result = await executeZhihuSearch('q', 5, { fetcher, env: { ZHIHU_ACCESS_TOKEN: token.token } })
+      expect(Object.hasOwn(result, 'sortBy')).toBe(false)
+    })
+
+    it('keeps items without a numeric CreateTime free of the createTime field', async () => {
+      const fetcher = makeFetcher(() => jsonResponse(ENVELOPE([
+        { Title: 'a', CreateTime: 'not-a-number' },
+        { Title: 'b', Headline: '签名内容' },
+      ])))
+      const result = await executeZhihuSearch('q', 5, { fetcher, env: { ZHIHU_ACCESS_TOKEN: token.token } })
+      expect(result.items).toHaveLength(2)
+      expect(Object.hasOwn(result.items[0]!, 'createTime')).toBe(false)
+      expect(JSON.stringify(result.items[1])).not.toContain('签名内容')
+    })
+  })
+
+  describe('renderZhihuSearch createTime', () => {
+    it('shows the creation time on the time line when present', () => {
+      const markdown = renderZhihuSearch({
+        version: ZHIHU_SEARCH_VERSION,
+        query: 'q',
+        count: 1,
+        items: [{
+          title: '提问', type: 'question', url: 'u', summary: '', votes: 0, comments: 0,
+          author: 'a', authority: 'b', editTime: '1700000000', createTime: '1690000000',
+        }],
+      })
+      expect(markdown).toContain('时间：1700000000　创建：1690000000')
+    })
+
+    it('keeps the time line unchanged without a creation time', () => {
+      const markdown = renderZhihuSearch({
+        version: ZHIHU_SEARCH_VERSION,
+        query: 'q',
+        count: 1,
+        items: [{
+          title: '提问', type: 'question', url: 'u', summary: '', votes: 0, comments: 0,
+          author: 'a', authority: 'b', editTime: '1700000000',
+        }],
+      })
+      expect(markdown).toContain('时间：1700000000')
+      expect(markdown).not.toContain('创建')
     })
   })
 })

@@ -230,8 +230,8 @@ describe('actual protection across public DSH entries', () => {
   })
   it('shows explicit protection limits without pretending to know wallet balances', () => {
     const html = renderToStaticMarkup(createElement(ZhihuCallPolicySection, { rpc: { async call() { throw new Error('SSR must not fetch') } } }))
-    expect(html).toContain('调用统计不是账单')
-    expect(html).toContain('付费须在插件配置显式启用')
+    expect(html).toContain('调用保护')
+    expect(html).toContain('读取保护配置…')
     expect(html).not.toContain('充值余额：')
   })
 })

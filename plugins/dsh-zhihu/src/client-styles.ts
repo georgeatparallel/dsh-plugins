@@ -56,8 +56,15 @@ export const zhihuClientStyles = `${officialUiCss('zhihu-panel')}
 /* --- Usage. The stat tiles are a grid and the day list is a table, neither of
  * which the contract has a recipe for; figures align in the columns they sit
  * in, so a column of counts scans as a column. --- */
-.zhihu-usage-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 8px; }
-.zhihu-usage-value { font-variant-numeric: tabular-nums; }
+.zhihu-usage-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1000px) {
+  .zhihu-usage-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.zhihu-usage-figure { display: block; font-size: 20px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.zhihu-usage-unit { font-size: 12px; font-weight: 400; color: var(--dsw-alias-label-secondary); margin-inline-start: 2px; }
+.zhihu-usage-caption { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.zhihu-setup-steps { margin: 0 0 8px; padding-inline-start: 20px; display: grid; gap: 4px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.zhihu-secret-missing p { margin: 0; }
 .zhihu-usage-table-wrap { overflow-x: auto; }
 .zhihu-usage-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .zhihu-usage-table th,
