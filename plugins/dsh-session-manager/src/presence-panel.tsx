@@ -16,7 +16,12 @@ export interface PlaceholderSlotRegistry {
 export interface ContinuePlaceholderBridge {
   isNative(): boolean
   subscribe(listener: () => void): () => void
-  set(sessionId: string, text: string | null): void
+  /**
+   * Publish or clear one mounted composer's ghost text.
+   * `owner` is the composer instance (a stable symbol), not the session:
+   * two views of the same session must not clear each other on unmount.
+   */
+  set(owner: symbol, sessionId: string, text: string | null): void
   dispose(): void
 }
 
@@ -25,33 +30,46 @@ const CONTINUE_PLACEHOLDER_PRIORITY = 10
 export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry): ContinuePlaceholderBridge {
   let native = false
   let disposed = false
+  let stopSlot: (() => void) | undefined
   const listeners = new Set<() => void>()
-  const entries = new Map<string, { text: string; stop?: () => void }>()
+  // One claim per mounted composer. SlotCore treats (name, priority) as a
+  // single unit, so the bridge keeps at most one chain registration and
+  // looks the visible text up by the outlet's sessionId.
+  const claims = new Map<symbol, { sessionId: string; text: string }>()
 
   const notify = () => {
     for (const listener of listeners) listener()
   }
 
-  const clearRegistrations = () => {
-    for (const entry of entries.values()) {
-      entry.stop?.()
-      entry.stop = undefined
-    }
+  const textsBySession = () => {
+    const texts = new Map<string, string>()
+    for (const claim of claims.values()) texts.set(claim.sessionId, claim.text)
+    return texts
   }
 
-  const mountEntry = (sessionId: string, text: string): (() => void) | undefined => {
-    if (!native || disposed) return undefined
+  const publish = () => {
+    stopSlot?.()
+    stopSlot = undefined
+    if (!native || disposed || claims.size === 0) return
+    const texts = textsBySession()
     try {
-      return slots.register(
+      stopSlot = slots.register(
         {
           name: CONTINUE_PLACEHOLDER_SLOT,
           priority: CONTINUE_PLACEHOLDER_PRIORITY,
-          select: (owner: { readonly sessionId?: string }) => (owner?.sessionId === sessionId ? text : null),
+          select: (owner: { readonly sessionId?: string }) => {
+            const sessionId = owner?.sessionId
+            if (typeof sessionId !== 'string' || sessionId === '') return null
+            return texts.get(sessionId) ?? null
+          },
         },
         ((props: { readonly matched: string }) => props.matched) as never,
       )
     } catch {
-      return undefined
+      // A host or another plugin already owns this (name, priority) unit.
+      // Leave the chain unregistered; Tab acceptance still requires the
+      // visible placeholder to be this ghost's text.
+      stopSlot = undefined
     }
   }
 
@@ -60,14 +78,12 @@ export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry):
     // Only take ownership through the chain slot when the host actually declares it.
     if (typeof slots.spec !== 'function' || slots.spec(CONTINUE_PLACEHOLDER_SLOT)?.kind !== 'chain') return
     native = true
-    for (const [sessionId, entry] of entries) {
-      entry.stop?.()
-      entry.stop = mountEntry(sessionId, entry.text)
-    }
+    publish()
     notify()
     return () => {
       native = false
-      clearRegistrations()
+      stopSlot?.()
+      stopSlot = undefined
       notify()
     }
   })
@@ -78,27 +94,28 @@ export function createContinuePlaceholderBridge(slots: PlaceholderSlotRegistry):
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    set(sessionId, text) {
+    set(owner, sessionId, text) {
       if (disposed || sessionId === '') return
-      const current = entries.get(sessionId)
+      const current = claims.get(owner)
       if (text === null || text === '') {
         if (current === undefined) return
-        current.stop?.()
-        entries.delete(sessionId)
+        claims.delete(owner)
+        publish()
         return
       }
-      if (current !== undefined && current.text === text) return
-      current?.stop?.()
-      const next: { text: string; stop?: () => void } = { text }
-      if (native) next.stop = mountEntry(sessionId, text)
-      entries.set(sessionId, next)
+      if (current?.sessionId === sessionId && current.text === text) return
+      // Re-insert so the latest writer for a shared sessionId wins the lookup.
+      claims.delete(owner)
+      claims.set(owner, { sessionId, text })
+      publish()
     },
     dispose() {
       if (disposed) return
       disposed = true
       native = false
-      clearRegistrations()
-      entries.clear()
+      stopSlot?.()
+      stopSlot = undefined
+      claims.clear()
       if (typeof stopInject === 'function') stopInject()
       notify()
     },
@@ -202,12 +219,17 @@ export function ContinueGhost(props: GhostSlotProps & {
     () => props.placeholderBridge?.isNative() ?? false,
     () => props.placeholderBridge?.isNative() ?? false,
   )
+  // Stable per mounted composer so a second view of the same session, or its
+  // unmount, cannot clear this view's placeholder claim.
+  const placeholderClaim = useRef<symbol | null>(null)
+  if (placeholderClaim.current === null) placeholderClaim.current = Symbol('continue-placeholder')
 
   useEffect(() => {
     const bridge = props.placeholderBridge
-    if (!nativePlaceholder || !bridge || sessionId === '') return
-    bridge.set(sessionId, active ? text : null)
-    return () => { bridge.set(sessionId, null) }
+    const claim = placeholderClaim.current
+    if (!nativePlaceholder || !bridge || sessionId === '' || claim === null) return
+    bridge.set(claim, sessionId, active ? text : null)
+    return () => { bridge.set(claim, sessionId, null) }
   }, [nativePlaceholder, props.placeholderBridge, sessionId, active, text])
 
   // Legacy DSH 0.2 fallback: update the placeholder's single direct Text node
@@ -261,6 +283,10 @@ export function ContinueGhost(props: GhostSlotProps & {
       const card = anchored ?? (fromTarget !== null && only.length === 1 ? fromTarget : null) ?? (only.length === 1 ? only[0] : null)
       const composer = card?.querySelector('[data-composer-input]') ?? null
       if (composer === null || (target !== composer && !composer.contains(target))) return
+      // Accept only the suggestion the user can actually see. A higher-priority
+      // placeholder, a failed slot registration, or a legacy host that kept
+      // its own prompt must keep Tab for focus movement.
+      if (card?.querySelector('[data-composer-placeholder]')?.textContent !== current.text) return
       event.preventDefault()
       event.stopPropagation()
       props.inputActions?.setDraft(current.text)
