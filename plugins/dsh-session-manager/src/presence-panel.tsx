@@ -255,6 +255,9 @@ export function ContinueGhost(props: GhostSlotProps & {
       const card = anchored ?? (fromTarget !== null && only.length === 1 ? fromTarget : null) ?? (only.length === 1 ? only[0] : null)
       const composer = card?.querySelector('[data-composer-input]') ?? null
       if (composer === null || (target !== composer && !composer.contains(target))) return
+      // Accept only the ghost the user sees. A higher-priority placeholder
+      // entry, or a placeholder the legacy write cannot reach, keeps Tab.
+      if (card?.querySelector('[data-composer-placeholder]')?.textContent !== current.text) return
       event.preventDefault()
       event.stopPropagation()
       props.inputActions?.setDraft(current.text)
