@@ -171,6 +171,53 @@ export function SegmentedTabs<Value extends string>({ items, value, onChange, la
     }, item.label)))
 }
 
+/** Single-choice segmented control. The real one derives the tab ids from the
+ * control id (`${id}-${value}`), selects on click only when inactive, walks the
+ * selection with arrows/Home/End, and disables every tab while `disabled` —
+ * the double keeps all of that because settings specs assert on it. */
+export function SegmentedControl<Value extends string>({ id, value, options, onChange, label, disabled = false, className }: {
+  id: string
+  value: Value
+  options: readonly { value: Value; label: React.ReactNode; disabled?: boolean; title?: string }[]
+  onChange: (value: Value) => void
+  label: string
+  disabled?: boolean
+  className?: string
+}) {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const moves: Record<string, number> = {
+      ArrowLeft: (index + options.length - 1) % options.length,
+      ArrowRight: (index + 1) % options.length,
+      Home: 0,
+      End: options.length - 1,
+    }
+    const next = moves[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    const target = options[next]!
+    if (target.value !== value) onChange(target.value)
+  }
+  return h('div', { role: 'tablist', 'aria-label': label, className: cx('dsh-stub-segmented', className) },
+    options.map((option, index) => {
+      const active = option.value === value
+      return h('button', {
+        key: option.value,
+        type: 'button',
+        role: 'tab',
+        id: `${id}-${option.value}`,
+        'aria-controls': `${id}-${option.value}-panel`,
+        'aria-selected': active,
+        tabIndex: active ? 0 : -1,
+        disabled: disabled || option.disabled === true,
+        title: option.title,
+        className: 'dsh-stub-tab',
+        onClick: () => { if (!active) onChange(option.value) },
+        onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => onKeyDown(event, index),
+      }, option.label)
+    }))
+}
+
 /** Controlled 24px disclosure row. */
 export const DisclosureRow = React.memo(function DisclosureRow({
   icon, title, open, expandable, onToggle, running, expandOnRowClick, keepContentWhenOpen, collapsedContent, children, className,
@@ -510,7 +557,7 @@ export function isBehindModal(_anchor: HTMLElement | null): boolean { return fal
 // The barrel is expected to export everything above; a plugin importing a name
 // that is not here would otherwise get `undefined` and fail far from the cause.
 const known = new Set([
-  'Button', 'Tag', 'Checkbox', 'Switch', 'Input', 'Pill', 'SegmentedTabs', 'DisclosureRow', 'UserMessageBubble', 'MarkdownText', 'FISH_LOGO_PATH', 'TextShimmer', 'JsonTree',
+  'Button', 'Tag', 'Checkbox', 'Switch', 'Input', 'Pill', 'SegmentedTabs', 'SegmentedControl', 'DisclosureRow', 'UserMessageBubble', 'MarkdownText', 'FISH_LOGO_PATH', 'TextShimmer', 'JsonTree',
   'Modal', 'Menu', 'MenuItemButton', 'MenuSurface', 'MenuGroup', 'PathLabel', 'Tooltip', 'StateDot', 'IconChecklistOutlineRegular', 'IconThinkOutlineRegular',
   'IconCheckOutlineRegular', 'IconChevronDownOutlineMedium', 'IconChevronRightOutlineMedium', 'IconChevronDownOutlineRegular',
   'IconChevronUpOutlineRegular',

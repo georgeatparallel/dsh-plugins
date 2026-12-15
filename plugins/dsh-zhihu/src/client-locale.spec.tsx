@@ -24,16 +24,19 @@ describe('Zhihu host locale subscription', () => {
     const root = createRoot(dom.window.document.getElementById('root')!); let active = 'zh'
     const listeners = new Set<() => void>(), cleanup: Array<() => void> = []
     let render!: (props: unknown) => ReactNode
-    const call = vi.fn(async (_channel: string, endpoint: string) => endpoint === 'knowledge.bases'
-      ? { ok: false, error: { code: 'token-missing', message: 'internal diagnostic' } }
-      : { ok: true, value: { items: [] } })
-    const set = vi.fn(async () => ({ ok: true, value: {} }))
+    let configured = false
+    const call = vi.fn(async (_channel: string, endpoint: string) => {
+      if (endpoint === 'knowledge.bases') return { ok: false, error: { code: 'token-missing', message: 'internal diagnostic' } }
+      if (endpoint === 'tools.scope.get') return { ok: true, value: { scope: 'full' } }
+      return { ok: true, value: { items: [] } }
+    })
+    const set = vi.fn(async () => { configured = true; return { ok: true, value: {} } })
     const locale = { getSnapshot: () => ({ active }), subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } } }
     const body = () => dom.window.document.body.textContent!
     const button = (label: string) => [...dom.window.document.querySelectorAll('button')].find(item => item.textContent === label)!
     const switchLocale = async (next: string) => { await act(async () => { active = next; listeners.forEach(listener => listener()) }) }
     try {
-      apply({ locale, connection: { rpc: { call } }, remote: { credentials: { set, describe: async () => ({ ok: true, value: { [ZHIHU_CREDENTIAL_REF]: { configured: false, writable: true } } }) } },
+      apply({ locale, connection: { rpc: { call } }, remote: { credentials: { set, describe: async () => ({ ok: true, value: { [ZHIHU_CREDENTIAL_REF]: { configured, writable: true } } }) } },
         effect(callback: () => unknown) { const dispose = callback(); if (typeof dispose === 'function') cleanup.push(dispose as () => void) },
         slots: {
           inject(_key: string, register: () => unknown) { register(); return () => {} },
@@ -48,9 +51,9 @@ describe('Zhihu host locale subscription', () => {
       const key = dom.window.document.querySelector<HTMLInputElement>('input[type="password"]')!
       await act(async () => changeValue(key, { target: { value: 'example-key' } } as never))
       await act(async () => button('保存').click())
-      expect(body()).toContain('已保存。')
+      expect(body()).toContain('已保存，密钥有效')
       await switchLocale('en-US')
-      expect(body()).toContain('Saved.')
+      expect(body()).toContain('Saved — the key works')
       await act(async () => button('Knowledge base').click())
       expect(body()).toContain('Zhihu Access Secret is missing or unavailable.')
       const calls = call.mock.calls.length

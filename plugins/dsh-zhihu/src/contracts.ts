@@ -16,3 +16,10 @@ export const ZHIHU_QUOTA_IDS = [
 ] as const
 export const normalizeZhihuQuotaId = (value: unknown): unknown => value === 'question_answers' ? 'question_discovery' : value
 export type ZhihuQuotaId = typeof ZHIHU_QUOTA_IDS[number]
+
+/** Model-facing tool bundle tiers, switched live from the settings page. */
+export const ZHIHU_TOOL_SCOPES = ['search', 'research', 'full'] as const
+export type ZhihuToolScope = (typeof ZHIHU_TOOL_SCOPES)[number]
+export const ZHIHU_DEFAULT_TOOL_SCOPE: ZhihuToolScope = 'search'
+export const isZhihuToolScope = (value: unknown): value is ZhihuToolScope =>
+  typeof value === 'string' && (ZHIHU_TOOL_SCOPES as readonly string[]).includes(value)

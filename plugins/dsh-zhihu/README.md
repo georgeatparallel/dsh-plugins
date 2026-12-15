@@ -20,13 +20,12 @@ dsh plugin --profile web add @klarkxy/dsh-zhihu
 
 ## 使用
 
-打开「设置 → 知乎」，页面包含五个页签：
+打开「设置 → 知乎」，页面包含四个页签：
 
-- **设置**：填写检索与账号查询用的 `Access Secret`、草稿同步用的发布助手 `App Key` / `App Secret`，并查看当前调用保护状态。
-- **统计**：查看本机记录的每日调用次数、失败次数与返回结果条数。
-- **官方用量**：查询知乎开放平台返回的各接口剩余免费额度。
-- **知识库**：查看知乎知识库并上传参考资料（单文件最大 20 MB），供模型检索引用；文件会上传至知乎云端，请勿上传未发表手稿。
-- **测试**：手动执行站内搜索、全网搜索、知乎热榜、知识库检索、知乎直答（可展开思考过程）以及问题推荐、回答摘要、本人创作详情/评论和创作数据，并支持检查或复制结构化返回数据。
+- **设置**：填写检索与账号查询用的 `Access Secret`，选择模型可用的工具档位；「全部」档下还可填写草稿同步用的发布助手 `App Key` / `App Secret`。首次使用按页面上的三步引导获取 Access Secret，保存后会自动检查密钥是否可用。
+- **用量**：查看当前调用保护状态、知乎开放平台返回的各接口剩余免费额度，以及本机记录的每日调用次数、失败次数与返回结果条数。
+- **知识库**（仅「全部」档显示）：查看知乎知识库并上传参考资料（单文件最大 20 MB），供模型检索引用；文件会上传至知乎云端，请勿上传未发表手稿。
+- **测试**：手动执行站内搜索、全网搜索、知乎热榜、知乎直答（可展开思考过程）等操作；「全部」档还包括知识库检索、问题推荐、回答摘要、本人创作详情/评论和创作数据，并支持检查或复制结构化返回数据。
 
 同时安装网页搜索插件（`@klarkxy/dsh-web-search-manager`）后，「知乎全网搜索」也会出现在其搜索后端列表中。
 
@@ -38,19 +37,29 @@ dsh plugin --profile web add @klarkxy/dsh-zhihu
 
 ## 让模型使用
 
-以下模型工具默认在 Agent 预设中启用：
+模型可见的工具按档位划分，在「设置 → 知乎 → 设置」的「模型可用的工具」中切换，即时生效：
 
-| 工具 | 操作与用途 |
+| 档位 | 模型可见的工具 |
 | --- | --- |
-| `zhihu_research` | 单次检索：`search`（站内搜索）、`global_search`（全网搜索，可选 `SearchDB` 与结构化 `host` / `publishTime` 过滤）、`hot_list`（知乎热榜）、`ask`（知乎直答）、`knowledge_search`（知识库检索） |
-| `zhihu_study` | 有预算的取证：`deep`（深度研究）、`observation`（知乎观察）、`briefing`（近况速览）。只返回证据，不是成品报告 |
-| `zhihu_study_report` | 把宿主综合后的结构写成 `report.md`、`report.json` 和可打开的单文件 `report.html` |
-| `zhihu_account` | 账号与创作：`question_recommendations`（问题推荐）、`question_answers`（回答摘要，非全文）、`content_detail`（本人创作全文）、`content_comments`（本人创作评论）、`creator_account_stats`（账号创作数据）、`creator_content_stats`（单篇创作数据）、`user_contents`（本人创作列表）、`user_followees`（本人关注）、`user_collections`（近期收藏）、`user_favlists`（收藏夹列表）、`favlist_contents`（收藏夹内容）、`quota`（官方每日免费额度） |
-| `zhihu_sync` | 草稿与配图：`list`（列出草稿）、`get`（读取草稿）、`save`（保存/更新草稿）、`prepare`（校验草稿）、`upload_image`（上传配图） |
+| 搜索（默认） | `zhihu_research`：`search`、`global_search`、`hot_list`、`ask` |
+| 调研 | 搜索档全部，另加 `zhihu_study`、`zhihu_study_report` 与三条技能路由 |
+| 全部 | 调研档全部，`zhihu_research` 另加 `knowledge_search`，再加 `zhihu_account`、`zhihu_sync` |
+
+**升级提示**：从旧版本升级后一律落在默认的「搜索」档，不再默认暴露全部工具；想恢复升级前的行为，请切换到「全部」。
+
+| 工具 | 所属档位 | 操作与用途 |
+| --- | --- | --- |
+| `zhihu_research` | 各档都有（`knowledge_search` 仅「全部」档） | 单次检索：`search`（站内搜索）、`global_search`（全网搜索，可选 `SearchDB` 与结构化 `host` / `publishTime` 过滤）、`hot_list`（知乎热榜）、`ask`（知乎直答）、`knowledge_search`（知识库检索） |
+| `zhihu_study` | 调研、全部 | 有预算的取证：`deep`（深度研究）、`observation`（知乎观察）、`briefing`（近况速览）。只返回证据，不是成品报告 |
+| `zhihu_study_report` | 调研、全部 | 把宿主综合后的结构写成 `report.md`、`report.json` 和可打开的单文件 `report.html` |
+| `zhihu_account` | 全部 | 账号与创作：`question_recommendations`（问题推荐）、`question_answers`（回答摘要，非全文）、`content_detail`（本人创作全文）、`content_comments`（本人创作评论）、`creator_account_stats`（账号创作数据）、`creator_content_stats`（单篇创作数据）、`user_contents`（本人创作列表）、`user_followees`（本人关注）、`user_collections`（近期收藏）、`user_favlists`（收藏夹列表）、`favlist_contents`（收藏夹内容）、`quota`（官方每日免费额度） |
+| `zhihu_sync` | 全部 | 草稿与配图：`list`（列出草稿）、`get`（读取草稿）、`save`（保存/更新草稿）、`prepare`（校验草稿）、`upload_image`（上传配图） |
+
+站内搜索（`search`）还支持按赞同数、评论数、发布/编辑时间或创建时间排序与范围过滤（`sortField` / `sortOrder` / `sortMin` / `sortMax`），模型会按问题需要自行选用；时间边界为秒级 Unix 时间戳。
 
 站内搜索与全网搜索无匹配结果时返回空列表；上游提供说明原因时会一并展示。
 
-三条技能路由 `zhihu-deep-research`、`zhihu-observation`、`zhihu-recent-briefing` 只在宿主提供 skills 服务时加载。没有该服务时，这个插入件会保持未启动，两个工具仍由工具包注册。
+三条技能路由 `zhihu-deep-research`、`zhihu-observation`、`zhihu-recent-briefing` 只在「调研」或「全部」档、且宿主提供 skills 服务时加载。没有该服务时，这个插入件会保持未启动。`zhihu_study` 与 `zhihu_study_report` 也只在「调研」或「全部」档由工具包注册；默认的「搜索」档不注册这两个工具。
 
 ## 深度研究、知乎观察、近况速览
 

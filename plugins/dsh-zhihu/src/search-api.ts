@@ -49,15 +49,19 @@ export type ZhihuSearchResult = {
   sortBy?: string
 }
 
-const SORT_FIELDS = ['CommentCount', 'VoteUpCount', 'EditTime', 'CreateTime'] as const
-const SORT_DIRECTIONS = ['asc', 'desc', 'none'] as const
+export const ZHIHU_SORT_FIELDS = ['CommentCount', 'VoteUpCount', 'EditTime', 'CreateTime'] as const
+export const ZHIHU_SORT_DIRECTIONS = ['asc', 'desc', 'none'] as const
+const SORT_FIELDS = ZHIHU_SORT_FIELDS
+const SORT_DIRECTIONS = ZHIHU_SORT_DIRECTIONS
 export type ZhihuSortField = (typeof SORT_FIELDS)[number]
 export type ZhihuSortDirection = (typeof SORT_DIRECTIONS)[number]
 
-/** Build the documented SortBy value. Bounds are inclusive unix seconds or counts, not event dates. */
+/** Build the documented SortBy value. Bounds are inclusive unix seconds or counts, not event dates.
+ * Field names are case-sensitive upstream; directions are not, so any input case is normalized to lowercase. */
 export function compileZhihuSortBy(field: ZhihuSortField, direction: ZhihuSortDirection = 'desc', min?: number, max?: number): string {
   if (!(SORT_FIELDS as readonly string[]).includes(field)) throw new ZhihuSearchError('INVALID_ARGUMENTS', 'SortBy 字段无效。')
-  if (!(SORT_DIRECTIONS as readonly string[]).includes(direction)) throw new ZhihuSearchError('INVALID_ARGUMENTS', 'SortBy 方向无效。')
+  const normalized = typeof direction === 'string' ? direction.toLowerCase() : direction
+  if (!(SORT_DIRECTIONS as readonly string[]).includes(normalized)) throw new ZhihuSearchError('INVALID_ARGUMENTS', 'SortBy 方向无效。')
   const bound = (value: number | undefined, label: string) => {
     if (value === undefined) return
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
@@ -68,7 +72,7 @@ export function compileZhihuSortBy(field: ZhihuSortField, direction: ZhihuSortDi
   bound(max, 'SortBy 上界')
   if (min !== undefined && max !== undefined && min > max) throw new ZhihuSearchError('INVALID_ARGUMENTS', 'SortBy 下界不能大于上界。')
   const range = min === undefined && max === undefined ? '' : `:(${min ?? ''},${max ?? ''})`
-  return `${field}:${direction}${range}`
+  return `${field}:${normalized}${range}`
 }
 
 export type ZhihuSearchExecuteOptions = ZhihuClientOptions
@@ -106,8 +110,9 @@ export async function executeZhihuSearch(
   query: string,
   count: number,
   options: ZhihuSearchExecuteOptions = {},
+  sortBy?: string,
 ): Promise<ZhihuSearchResult> {
-  const fetched = await fetchZhihuSearchData(query, count, options)
+  const fetched = await fetchZhihuSearchData(query, count, options, sortBy)
   const data = fetched.data as { HasMore?: unknown }
   const { items, emptyReason } = filterItems(fetched.data)
   return {
@@ -117,6 +122,7 @@ export async function executeZhihuSearch(
     items: items.map(normalizeSearchItem),
     ...(emptyReason !== undefined ? { emptyReason } : {}),
     ...(typeof data.HasMore === 'boolean' ? { hasMore: data.HasMore } : {}),
+    ...(fetched.sortBy !== undefined ? { sortBy: fetched.sortBy } : {}),
   }
 }
 
@@ -128,7 +134,8 @@ export function renderZhihuSearch(result: ZhihuSearchResult): string {
   result.items.forEach((item, index) => {
     lines.push(`${index + 1}. [${item.title}](${item.url || '（无链接）'})`)
     lines.push(`   - 类型：${item.type}　作者：${item.author}　权威：${item.authority}`)
-    if (item.editTime) lines.push(`   - 时间：${item.editTime}`)
+    const time = [item.editTime, item.createTime ? `创建：${item.createTime}` : ''].filter(part => part !== '').join('　')
+    if (time) lines.push(`   - 时间：${time}`)
     lines.push(`   - 赞同 ${item.votes}　评论 ${item.comments}`)
     if (item.summary) lines.push(`   - 摘要：${item.summary}`)
     lines.push('')

@@ -8,6 +8,7 @@ import { createZhihuAccountTool } from './open-platform-tools.ts'
 import { ZHIHU_OPEN_PLATFORM_APIS, type ZhihuOpenPlatformOperation, type ZhihuOpenPlatformResult } from './open-platform.ts'
 import type { ZhihuClientOptions, ZhihuSearchExecuted, ZhihuSearchFetcher } from './zhihu-client.ts'
 import type { ZhihuQuotaId } from './contracts.ts'
+import { createMemoryZhihuToolScopeTable, createZhihuToolScopeStore } from './tool-scope.ts'
 
 type Tool = {
   name: string
@@ -41,12 +42,18 @@ function fixture(fetcher?: ZhihuSearchFetcher) {
       : { Items: [{ Title: 'title' }], Paging: { IsEnd: true } }
     return { ok: true, status: 200, async text() { return JSON.stringify({ Code: 0, Data: data }) }, async json() { return { Code: 0, Data: data } } }
   }) }
+  const scopeTable = createMemoryZhihuToolScopeTable()
+  scopeTable.rows.set('toolScope', { value: 'full' })
   const service = createZhihuService(options, {
     async record(event) { await Promise.resolve(); stored.push(event) },
     async read() { return [] },
-  }, event => emitted.push(event))
+  }, event => emitted.push(event), undefined, createZhihuToolScopeStore(scopeTable))
   const tools: Tool[] = []
-  applyTools({ zhihu: service, tools: { register(tool: Tool) { tools.push(tool) } } } as unknown as Context)
+  applyTools({
+    zhihu: service,
+    effect(setup: () => unknown) { setup() },
+    tools: { register(tool: Tool) { tools.push(tool); return () => {} } },
+  } as unknown as Context)
   return { service, tools, stored, emitted, paths, options }
 }
 const signal = () => new AbortController().signal

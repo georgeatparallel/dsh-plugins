@@ -252,3 +252,92 @@ describe('zhihu_research required params', () => {
     expect(events).toEqual([])
   })
 })
+
+describe('zhihu_research search sorting', () => {
+  it('compiles sort arguments into the SortBy query parameter', async () => {
+    const fetcher = makeFetcher((url) => {
+      const u = new URL(url)
+      expect(u.pathname).toBe('/api/v1/content/zhihu_search')
+      expect(u.searchParams.get('SortBy')).toBe('VoteUpCount:none:(10,)')
+      return jsonResponse(ENVELOPE({ Items: [{ Title: 't' }] }))
+    })
+    const tool = createZhihuResearchTool({ fetcher, env: ENV })
+    const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<{ sortBy?: string }>
+    const result = await execute({ action: 'search', query: 'q', sortField: 'VoteUpCount', sortOrder: 'none', sortMin: 10 }, execSignal)
+    expect(result.sortBy).toBe('VoteUpCount:none:(10,)')
+  })
+
+  it('defaults the direction to desc and compiles both bounds', async () => {
+    const fetcher = makeFetcher((url) => {
+      expect(new URL(url).searchParams.get('SortBy')).toBe('EditTime:desc:(10,100)')
+      return jsonResponse(ENVELOPE({ Items: [] }))
+    })
+    const tool = createZhihuResearchTool({ fetcher, env: ENV })
+    const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
+    await execute({ action: 'search', query: 'q', sortField: 'EditTime', sortMin: 10, sortMax: 100 }, execSignal)
+  })
+
+  it('rejects invalid sort combinations before any request', async () => {
+    const fetcher = vi.fn<ZhihuSearchFetcher>()
+    const tool = createZhihuResearchTool({ fetcher, env: ENV })
+    const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
+    // Cross-field rules the schema cannot express surface INVALID_ARGUMENTS from the action dispatcher.
+    await expect(execute({ action: 'search', query: 'q', sortMin: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    await expect(execute({ action: 'search', query: 'q', sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    // A direction alone would otherwise go upstream as an unsorted search.
+    await expect(execute({ action: 'search', query: 'q', sortOrder: 'asc' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    await expect(execute({ action: 'search', query: 'q', sortField: 'VoteUpCount', sortMin: 100, sortMax: 10 }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    // Enum violations are rejected even earlier by the schema validation inside defineTool.
+    await expect(execute({ action: 'search', query: 'q', sortField: 'voteupcount' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    await expect(execute({ action: 'search', query: 'q', sortField: 'VoteUpCount', sortOrder: 'up' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('rejects every sort parameter on non-search actions before any request', async () => {
+    const fetcher = vi.fn<ZhihuSearchFetcher>()
+    const tool = createZhihuResearchTool({ fetcher, env: ENV })
+    const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
+    for (const action of ['global_search', 'hot_list', 'ask', 'knowledge_search'] as const) {
+      for (const sort of [{ sortField: 'VoteUpCount' }, { sortOrder: 'asc' }, { sortMin: 10 }, { sortMax: 10 }]) {
+        await expect(execute({ action, query: 'q', ...sort }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' })
+      }
+    }
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('exposes the sort parameters in the tool schema', () => {
+    const tool = createZhihuResearchTool({ env: ENV })
+    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; type?: string; description?: string }> }
+    expect(schema.properties?.sortField?.enum).toEqual(['CommentCount', 'VoteUpCount', 'EditTime', 'CreateTime'])
+    expect(schema.properties?.sortOrder?.enum).toEqual(['asc', 'desc', 'none'])
+    for (const key of ['sortOrder', 'sortMin', 'sortMax']) expect(schema.properties?.[key]?.description).toContain('须配合 sortField')
+    expect(schema.properties?.sortMin?.type).toBe('integer')
+    expect(schema.properties?.sortMax?.type).toBe('integer')
+  })
+})
+
+describe('zhihu_research scoped actions', () => {
+  it('limits the action enum and description to the given subset', () => {
+    const tool = createZhihuResearchTool({ env: ENV }, { actions: ['search', 'global_search', 'hot_list', 'ask'] })
+    const schema = tool.parameters as { properties?: Record<string, { enum?: string[]; description?: string }> }
+    expect(schema.properties?.action?.enum).toEqual(['search', 'global_search', 'hot_list', 'ask'])
+    expect(schema.properties?.recallScopes).toBeUndefined()
+    expect(schema.properties?.limit?.description).not.toContain('knowledge_search')
+    expect(tool.description).not.toContain('knowledge_search')
+    const full = createZhihuResearchTool({ env: ENV })
+    const fullSchema = full.parameters as { properties?: Record<string, { enum?: string[] }> }
+    expect(fullSchema.properties?.action?.enum).toEqual(['search', 'global_search', 'hot_list', 'ask', 'knowledge_search'])
+    expect(fullSchema.properties?.recallScopes).toBeDefined()
+  })
+
+  it('rejects an action outside the subset without metering', async () => {
+    const events: Array<{ ok: boolean; results: number }> = []
+    const fetcher = vi.fn<ZhihuSearchFetcher>()
+    const tool = createZhihuResearchTool({ fetcher, env: ENV, onExecuted: event => events.push(event) }, { actions: ['search'] })
+    const execute = tool.execute as unknown as (args: unknown, exec: { signal: AbortSignal }) => Promise<unknown>
+    // The scoped enum rejects the action at schema validation, before execute or any metering.
+    await expect(execute({ action: 'knowledge_search', query: 'q' }, execSignal)).rejects.toMatchObject({ code: 'INVALID_ARGS' })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+  })
+})

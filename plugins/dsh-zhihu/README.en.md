@@ -20,13 +20,12 @@ Replace `web` with your profile name and restart DSH Web. Always specify the ful
 
 ## Usage
 
-Open **Settings → Zhihu**, which provides five tabs:
+Open **Settings → Zhihu**, which provides four tabs:
 
-- **Settings**: configure the `Access Secret` for research and account queries, configure the publisher `App Key` and `App Secret` for draft sync and image uploads, and check the current call-protection status.
-- **Stats**: view local daily call counts, failures, and returned result counts.
-- **Official quota**: query the remaining free allowance reported by Zhihu Open Platform.
-- **Knowledge base**: browse Zhihu knowledge bases and upload reference files (up to 20 MB per file) for retrieval; uploaded files go to Zhihu cloud, so avoid unpublished manuscripts.
-- **Test**: manually test site search, web search, hot list, knowledge-base search, Zhida direct answers (with expandable reasoning), and open-platform queries (question recommendations, answer summaries, your content detail/comments, and creator stats), and inspect or copy structured JSON responses.
+- **Settings**: configure the `Access Secret` for research and account queries and choose the tool scope visible to the model; the publisher `App Key` / `App Secret` for draft sync and image uploads appears in the **All** scope. On first use, follow the three-step guide on this tab to get an Access Secret — it is checked automatically right after saving.
+- **Usage**: check the current call-protection status, the remaining free allowance reported by Zhihu Open Platform, and the local daily call counts, failures, and returned result counts.
+- **Knowledge base** (shown only in the **All** scope): browse Zhihu knowledge bases and upload reference files (up to 20 MB per file) for retrieval; uploaded files go to Zhihu cloud, so avoid unpublished manuscripts.
+- **Test**: manually test site search, web search, hot list, and Zhida direct answers (with expandable reasoning); the **All** scope adds knowledge-base search and open-platform queries (question recommendations, answer summaries, your content detail/comments, and creator stats), and inspect or copy structured JSON responses.
 
 With the Web Search plugin (`@klarkxy/dsh-web-search-manager`) installed, Zhihu Web Search also appears in its provider list.
 
@@ -38,19 +37,29 @@ With the Web Search plugin (`@klarkxy/dsh-web-search-manager`) installed, Zhihu 
 
 ## Agent Tools
 
-These model tools are enabled by default in agent presets:
+The tools visible to the model are grouped into three scopes, switched live under **Tools available to the model** in **Settings → Zhihu → Settings**:
 
-| Tool | Actions & Purpose |
+| Scope | Tools visible to the model |
 | --- | --- |
-| `zhihu_research` | One search: `search` (Zhihu), `global_search` (web, with optional `SearchDB` and structured `host` / `publishTime` filters), `hot_list`, `ask` (Zhida), `knowledge_search` |
-| `zhihu_study` | Budgeted evidence for `deep`, `observation`, and `briefing`. The result is evidence, not a finished report |
-| `zhihu_study_report` | Writes the host's synthesis to `report.md`, `report.json`, and a self-contained `report.html` the user can open |
-| `zhihu_account` | Account & creator data: `question_recommendations` (question discovery), `question_answers` (answer summaries, not full text), `content_detail` (full text of your posts), `content_comments` (comments on your posts), `creator_account_stats` (account creator stats), `creator_content_stats` (per-post creator stats), `user_contents` (your posts), `user_followees` (accounts you follow), `user_collections` (recent collections), `user_favlists` (favlists), `favlist_contents` (favlist contents), `quota` (official daily free quota) |
-| `zhihu_sync` | Drafts & media: `list` (list drafts), `get` (read draft), `save` (create/update draft), `prepare` (validate draft), `upload_image` (upload draft image) |
+| Search (default) | `zhihu_research`: `search`, `global_search`, `hot_list`, `ask` |
+| Research | Everything in Search, plus `zhihu_study`, `zhihu_study_report`, and three skill routes |
+| All | Everything in Research, plus `knowledge_search` on `zhihu_research`, plus `zhihu_account` and `zhihu_sync` |
+
+**Upgrade note**: after upgrading from an older version the scope defaults to **Search** and no longer exposes every tool; choose **All** to restore the previous behavior.
+
+| Tool | Scope | Actions & Purpose |
+| --- | --- | --- |
+| `zhihu_research` | Every scope (`knowledge_search` in All only) | One search: `search` (Zhihu), `global_search` (web, with optional `SearchDB` and structured `host` / `publishTime` filters), `hot_list`, `ask` (Zhida), `knowledge_search` |
+| `zhihu_study` | Research, All | Budgeted evidence for `deep`, `observation`, and `briefing`. The result is evidence, not a finished report |
+| `zhihu_study_report` | Research, All | Writes the host's synthesis to `report.md`, `report.json`, and a self-contained `report.html` the user can open |
+| `zhihu_account` | All | Account & creator data: `question_recommendations` (question discovery), `question_answers` (answer summaries, not full text), `content_detail` (full text of your posts), `content_comments` (comments on your posts), `creator_account_stats` (account creator stats), `creator_content_stats` (per-post creator stats), `user_contents` (your posts), `user_followees` (accounts you follow), `user_collections` (recent collections), `user_favlists` (favlists), `favlist_contents` (favlist contents), `quota` (official daily free quota) |
+| `zhihu_sync` | All | Drafts & media: `list` (list drafts), `get` (read draft), `save` (create/update draft), `prepare` (validate draft), `upload_image` (upload draft image) |
+
+Site search (`search`) also supports ordering and range filtering by vote count, comment count, edit time, or creation time (`sortField` / `sortOrder` / `sortMin` / `sortMax`), which the model picks as needed; time bounds are unix-second timestamps.
 
 Site search and web search return an empty list when nothing matches, along with the upstream explanation when provided.
 
-The routes `zhihu-deep-research`, `zhihu-observation`, and `zhihu-recent-briefing` load only when the host provides a skills service. Without it, that insert stays inactive and the two tools still register from the tools bundle.
+The routes `zhihu-deep-research`, `zhihu-observation`, and `zhihu-recent-briefing` load only in the Research or All scopes when the host provides a skills service. Without that service the insert stays inactive. `zhihu_study` and `zhihu_study_report` still register from the tools bundle only in the Research or All scopes; the default Search scope does not register them.
 
 ## Deep research, Zhihu observation, and 30-day briefing
 

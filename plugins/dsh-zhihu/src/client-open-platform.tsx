@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Checkbox, JsonTree, type JsonTreeLabels } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ZHIHU_QUOTA_IDS, normalizeZhihuQuotaId, ZHIHU_RPC_CHANNEL } from './contracts.ts'
 import { createZhihuClientState, type ZhihuClientState } from './client-state.ts'
-import { renderInput, renderSelect, ZhihuButton, ZhihuDetails } from './client-host-ui.tsx'
+import { renderInput, renderSelect, ZhihuButton } from './client-host-ui.tsx'
 import type { ZhihuOpenPlatformOperation, ZhihuOpenPlatformResult } from './open-platform.ts'
 import { clientText, translator, useT, type ClientText, type Translate } from './client-locale.ts'
 
@@ -190,18 +190,18 @@ export function ZhihuOpenPlatformSection({ rpc, quotaOnly = false, selectedOpera
   const edited = () => { state.noteInput(); setLoading(false); setError(''); setStale(true) }
   useEffect(() => { reset(); return () => state.cancel() }, [rpc, quotaOnly, selectedOperation, state])
   const change = (key: keyof OpenPlatformForm, value: string | string[]) => { edited(); setForm(previous => ({ ...previous, [key]: value })) }
-  /** Label is user copy; the API parameter name rides in the hint for people cross-checking the docs. */
-  const field = (key: Exclude<keyof OpenPlatformForm, 'apiIds'>, label: string, hint: string, placeholder?: string) => {
+  /** Hints carry human guidance only; raw API parameter names never surface here. */
+  const field = (key: Exclude<keyof OpenPlatformForm, 'apiIds'>, label: string, hint?: string, placeholder?: string) => {
     const hintId = `zhihu-op-${key}-hint`
     return <label key={key} className="dsh-ui-field">
       <span className="dsh-ui-label">{label}</span>
-      {renderInput({ value: form[key], onChange: value => change(key, value), 'aria-label': label, 'aria-describedby': hintId, placeholder, className: 'zhihu-input' })}
-      <span className="dsh-ui-hint" id={hintId}>{hint}</span>
+      {renderInput({ value: form[key], onChange: value => change(key, value), 'aria-label': label, ...(hint ? { 'aria-describedby': hintId } : {}), placeholder, className: 'zhihu-input' })}
+      {hint ? <span className="dsh-ui-hint" id={hintId}>{hint}</span> : null}
     </label>
   }
-  const select = (key: 'order' | 'contentType', label: string, hint: string, options: readonly { value: string; label: string }[]) => <label className="dsh-ui-field">
+  const select = (key: 'order' | 'contentType', label: string, hint: string | undefined, options: readonly { value: string; label: string }[]) => <label className="dsh-ui-field">
     <span className="dsh-ui-label">{label}</span>{renderSelect({ value: form[key], onChange: value => change(key, value), 'aria-label': label, options }, 'dsh-ui-select')}
-    <span className="dsh-ui-hint">{hint}</span>
+    {hint ? <span className="dsh-ui-hint">{hint}</span> : null}
   </label>
   const run = (offset?: string) => {
     let params: Record<string, unknown>
@@ -227,38 +227,34 @@ export function ZhihuOpenPlatformSection({ rpc, quotaOnly = false, selectedOpera
   const title = quotaOnly ? t('官方每日免费额度', 'Official daily quota') : t('问题与创作', 'Questions and creator')
   return <section className="zhihu-open-platform dsh-ui-stack" aria-label={title}>
     {selectedOperation === undefined && <h3 className="dsh-ui-heading">{title}</h3>}
-    <p className="dsh-ui-help">{quotaOnly
-      ? t('查询知乎返回的官方额度，不推算余额。', 'Shows the quota Zhihu reports; no balance is inferred.')
-      : t('手动触发，不自动翻页或重试。', 'Manual trigger only; no automatic paging or retry.')}</p>
     {!quotaOnly && selectedOperation === undefined && renderSelect({ value: activeOperation, options, 'aria-label': t('开放平台操作', 'Open Platform operation'), onChange: value => {
       if (options.some(option => option.value === value)) { reset(); setOperation(value as ZhihuOpenPlatformOperation) }
     } }, 'dsh-ui-select')}
-    <OpenPlatformDetails quotaOnly={quotaOnly} />
     <div className="dsh-ui-stack">
       {activeOperation === 'question.recommendations' && <>
-        {field('query', t('主题关键词', 'Topic keywords'), t('query · 留空按账号画像推荐', 'query · leave empty to recommend from your profile'))}
-        {field('count', t('推荐数量', 'Number of questions'), t('count · 1–20', 'count · 1–20'))}
+        {field('query', t('主题关键词', 'Topic keywords'), t('留空按账号画像推荐', 'Leave empty to recommend from your profile'))}
+        {field('count', t('推荐数量', 'Number of questions'), '1–20')}
       </>}
-      {activeOperation === 'question.answers' && field('questionUrl', t('知乎问题链接', 'Zhihu question link'), 'questionUrl', 'https://www.zhihu.com/question/123')}
-      {['content.detail', 'content.comments', 'creator.content.stats'].includes(activeOperation) && field('contentUrl', t('本人内容链接', 'Link to your content'), t('contentUrl · 回答、文章、想法或视频', 'contentUrl · answer, article, pin or video'), 'https://www.zhihu.com/answer/123')}
+      {activeOperation === 'question.answers' && field('questionUrl', t('知乎问题链接', 'Zhihu question link'), undefined, 'https://www.zhihu.com/question/123')}
+      {['content.detail', 'content.comments', 'creator.content.stats'].includes(activeOperation) && field('contentUrl', t('本人内容链接', 'Link to your content'), t('回答、文章、想法或视频', 'Answer, article, pin or video'), 'https://www.zhihu.com/answer/123')}
       {paged && <>
-        {field('offset', t('起始位置', 'Start position'), t('offset · 非负整数，从 0 开始', 'offset · non-negative whole number, starting at 0'))}
-        {field('limit', t('每页数量', 'Page size'), t('limit · 1–50', 'limit · 1–50'))}
+        {field('offset', t('起始位置', 'Start position'), t('非负整数，从 0 开始', 'Non-negative whole number, starting at 0'))}
+        {field('limit', t('每页数量', 'Page size'), '1–50')}
       </>}
-      {activeOperation === 'content.comments' && select('order', t('评论排序', 'Comment order'), 'order', [
+      {activeOperation === 'content.comments' && select('order', t('评论排序', 'Comment order'), undefined, [
         { value: 'score', label: t('热度', 'Top') }, { value: 'reverse', label: t('最新', 'Newest') }, { value: 'ascending', label: t('最早', 'Oldest') },
       ])}
-      {activeOperation === 'creator.account.stats' && select('contentType', t('内容类型', 'Content type'), 'contentType', [
+      {activeOperation === 'creator.account.stats' && select('contentType', t('内容类型', 'Content type'), undefined, [
         { value: 'all', label: t('全部', 'All') }, { value: 'answer', label: t('回答', 'Answers') }, { value: 'article', label: t('文章', 'Articles') },
         { value: 'pin', label: t('想法', 'Pins') }, { value: 'zvideo', label: t('视频', 'Videos') },
       ])}
       {dated && <>
-        {field('startDate', t('开始日期', 'Start date'), t('startDate · YYYY-MM-DD，与结束日期成对填写', 'startDate · YYYY-MM-DD, set together with the end date'))}
-        {field('endDate', t('结束日期', 'End date'), t('endDate · YYYY-MM-DD，不早于开始日期', 'endDate · YYYY-MM-DD, not before the start date'))}
+        {field('startDate', t('开始日期', 'Start date'), t('YYYY-MM-DD，与结束日期成对填写', 'YYYY-MM-DD, set together with the end date'))}
+        {field('endDate', t('结束日期', 'End date'), t('YYYY-MM-DD，不早于开始日期', 'YYYY-MM-DD, not before the start date'))}
       </>}
       {activeOperation === 'quota' && <fieldset className="zhihu-open-platform-quota dsh-ui-card dsh-ui-card--flat">
         <legend className="dsh-ui-label">{t('额度项', 'Quota items')}</legend>
-        <span className="dsh-ui-hint">{t('apiIds · 不选表示全部', 'apiIds · none selected means all')}</span>
+        <span className="dsh-ui-hint">{t('不选表示全部', 'None selected means all')}</span>
         <Checkbox checked={form.apiIds.length === 0} onChange={() => change('apiIds', [])} label={t('全部额度项', 'All quota items')} />
         {ZHIHU_QUOTA_IDS.map(id => <Checkbox key={id} checked={form.apiIds.includes(id)} onChange={next => change('apiIds', next ? [...form.apiIds, id] : form.apiIds.filter(value => value !== id))} label={id} />)}
       </fieldset>}
@@ -286,13 +282,3 @@ export function ZhihuOpenPlatformSection({ rpc, quotaOnly = false, selectedOpera
   </section>
 }
 
-/** The fine print, folded: one line stays in the flow, the rest sits here. */
-function OpenPlatformDetails({ quotaOnly }: { quotaOnly: boolean }) {
-  const t = useT()
-  return <ZhihuDetails title={t('说明', 'Details')}>
-        <li>{t('只使用当前 Access Secret，不使用 OAuth，也不切换身份。', 'Uses the current Access Secret only; no OAuth or identity switching.')}</li>
-        {!quotaOnly && <li>{t('问题回答仅提供摘要，非全文；本人创作全文、评论和数据仅限当前凭据对应的本人内容。', 'Answer results are summaries, not full text. Your content, comments and stats are limited to the account behind this key.')}</li>}
-        <li>{t('业务请求可能消耗官方额度或产生费用，以知乎控制台为准；本地调用计数不是账单。', 'Requests may consume official quota or incur cost; the Zhihu console is authoritative. Local counts are not billing.')}</li>
-        <li>{t('额度查询不计入本地调用次数，不推算余额，不为缺失字段补零。', 'Quota checks are not counted locally; no balance is inferred and missing fields are not zero-filled.')}</li>
-  </ZhihuDetails>
-}

@@ -24,6 +24,5 @@ export function ZhihuCallPolicySection({ rpc }: { rpc: { call(channel: string, e
   return <section className="dsh-ui-stack" aria-label={t('调用保护', 'Call protection')}>
     <h4 className="dsh-ui-heading">{t('调用保护', 'Call protection')}</h4>
     {policy ? <ZhihuCallPolicySummary policy={policy} /> : <p className="dsh-ui-help">{failed ? t('保护配置不可用；请检查插件配置。', 'Protection settings unavailable. Check plugin configuration.') : t('读取保护配置…', 'Loading protection settings…')}</p>}
-    <p className="dsh-ui-hint">{t('付费须在插件配置显式启用。未确认计费的能力仅允许使用已确认的免费额度。本地保护无法排除同账号其他客户端竞争导致的扣费；调用统计不是账单。', 'Enable paid calls explicitly in plugin configuration. Unpriced capabilities require verified free allowance. Other clients on the same account can still cause charges; local counts are not billing.')}</p>
   </section>
 }

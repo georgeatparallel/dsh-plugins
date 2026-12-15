@@ -22,8 +22,8 @@ import {
   type SegmentedTab,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { installClientPluginLogger } from '@klarkxy/dsh-plugin-kit/client-logger'
-import { clientText, translator, useHostLocale, useT, ZhihuLocaleContext, type HostLocaleService, type Translate, type ClientText } from './client-locale.ts'
-import { ZHIHU_CREDENTIAL_REF, ZHIHU_RPC_CHANNEL, type ZhihuRpcResult } from './contracts.ts'
+import { clientText, translator, useHostLocale, useT, useZhihuLocale, ZhihuLocaleContext, type HostLocaleService, type Translate, type ClientText } from './client-locale.ts'
+import { isZhihuToolScope, ZHIHU_CREDENTIAL_REF, ZHIHU_RPC_CHANNEL, type ZhihuRpcResult, type ZhihuToolScope } from './contracts.ts'
 import { createZhihuClientState, type ZhihuClientState } from './client-state.ts'
 import { zhihuClientStyles } from './client-styles.ts'
 import { renderInput, renderSelect, zhihuQueryKeyDown } from './client-host-ui.tsx'
@@ -31,6 +31,7 @@ import { ZhihuButton, ZhihuDetails } from './client-host-ui.tsx'
 import { openPlatformOptions, ZhihuOpenPlatformSection } from './client-open-platform.tsx'
 import type { ZhihuOpenPlatformOperation } from './open-platform.ts'
 import { ZhihuCallPolicySection } from './client-call-policy.tsx'
+import { ZhihuToolScopeSection } from './client-tool-scope.tsx'
 import { ZhihuQuotaSection } from './client-quota.tsx'
 import { ZhihuSyncCredentials } from './client-sync-credentials.tsx'
 
@@ -86,7 +87,7 @@ function wrapCredentials(remote: RemoteCredentials): CredentialsApi {
   }
 }
 
-const ZHIHU_CONSOLE_URL = 'https://developer.zhihu.com'
+const ZHIHU_CONSOLE_URL = 'https://developer.zhihu.com/profile'
 const KB_MANAGE_URL = 'https://zhida.zhihu.com/repositories/square'
 
 function injectStyles(): HTMLStyleElement | null {
@@ -166,11 +167,13 @@ function testOptions(t: Translate) {
 export const TEST_OPTIONS = testOptions(translator('zh'))
 type TestOperation = Mode | Exclude<ZhihuOpenPlatformOperation, 'quota'>
 
-export function ZhihuTestSelector({ value, onChange }: {
-  value: TestOperation; onChange(value: TestOperation): void
+export function ZhihuTestSelector({ value, onChange, toolScope = 'full' }: {
+  value: TestOperation; onChange(value: TestOperation): void; toolScope?: ZhihuToolScope
 }) {
   const t = useT()
-  const options = testOptions(t)
+  const options = toolScope === 'full'
+    ? testOptions(t)
+    : MODES.filter(item => item !== 'knowledge').map(item => ({ value: item, label: modeLabel(item, t) }))
   return renderSelect({
     'aria-label': t('测试功能', 'Feature to test'), value, options,
     onChange: next => { if (options.some(option => option.value === next)) onChange(next as TestOperation) },
@@ -433,33 +436,11 @@ function useAlive() {
   return alive
 }
 
-/**
- * Collapsible detail block. The primitive owns the row chrome; the body keeps
- * the contract's help tier so a long explanation never sits in the page flow.
- */
-export function CapabilitiesNote(props: { defaultOpen?: boolean }): ReactNode {
-  const t = useT()
-  return (
-    <ZhihuDetails title={t('可用能力', 'Capabilities')} defaultOpen={props.defaultOpen} testId="zhihu-capabilities">
-      <li>{t('测试：站内搜索、全网搜索、热榜、直答、知识库检索与问题创作查询。', 'Test: Zhihu search, web search, trending, direct answers, knowledge base search, question and creator queries.')}</li>
-      <li>{t('问题与创作：问题推荐、回答摘要、本人已发布内容及评论、账号与单篇创作数据。', 'Questions and creator: question recommendations, answer summaries, your published content and comments, account and per-post stats.')}</li>
-      <li>{t('统计：本地记录的每日调用、失败与结果条数。', 'Stats: daily calls, failures and result counts recorded locally.')}</li>
-      <li>{t('官方用量：知乎返回的官方剩余额度。', 'Official quota: the remaining quota Zhihu reports.')}</li>
-      <li>{t('知识库：读取列表与上传参考资料，文件进入知乎云端。', 'Knowledge base: list bases and upload references; files go to Zhihu cloud.')}</li>
-      <li>{t('全部能力共用此 Access Secret，不支持 OAuth 身份切换。', 'Every feature shares this Access Secret; OAuth identity switching is not supported.')}</li>
-      <li>{t('模型工具需在 Agent 中加载 ', 'For model tools, load ')}<code>@klarkxy/dsh-zhihu/tools</code>{t('，仅配置密钥不会启用工具。', ' in the Agent; a key alone does not enable them.')}</li>
-      <li>{t('请求手动触发（官方用量在打开页签时加载），不会自动重试。', 'Requests run only when you trigger them (official quota loads when its tab opens) and are never retried automatically.')}</li>
-    </ZhihuDetails>
-  )
-}
-
 function SettingsShell(props: { children?: ReactNode }): ReactNode {
   const t = useT()
-  // Credentials lead the tab; what the plugin can do is secondary and folded.
   return (
     <section className="dsh-ui-form" data-testid="zhihu-settings" aria-label={t('知乎凭证设置', 'Zhihu credential settings')}>
       {props.children}
-      <CapabilitiesNote />
     </section>
   );
 }
@@ -467,21 +448,25 @@ function SettingsShell(props: { children?: ReactNode }): ReactNode {
 /** Which credential action is in flight; the two never share a spinner. */
 export type CredentialAction = 'save' | 'clear' | null
 
-function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
-  const { credentials } = props
-  const t = useT()
-  const alive = useAlive()
-  const [state, setState] = useState<CredentialLoad>({ status: 'loading' })
-  const [keyDraft, setKeyDraft] = useState('')
-  const [pending, setPending] = useState<CredentialAction>(null)
-  const [confirmClear, setConfirmClear] = useState(false)
-  const [failure, setFailure] = useState<ClientText | undefined>(undefined)
-  const [note, setNote] = useState<ClientText | undefined>(undefined)
-  const busy = pending !== null
-  // Typing again means the previous "saved" note no longer describes the field.
-  const editDraft = (value: string) => { setKeyDraft(value); setNote(undefined) }
+export type AccessSecretState =
+  | { status: 'loading' }
+  | { status: 'ready'; credential: CredentialView | undefined }
+  | { status: 'error'; error: ClientText }
 
-  const load = useCallback(async (): Promise<void> => {
+export type AccessSecretHook = {
+  state: AccessSecretState
+  reload: () => Promise<void>
+}
+
+/**
+ * The Access Secret presence gates whole tabs, so the describe read lives at
+ * the panel level: SettingsSection renders it, the usage/knowledge/test tabs
+ * consult it before firing any request, and saving or clearing reloads it.
+ */
+export function useZhihuAccessSecret(credentials: CredentialsApi): AccessSecretHook {
+  const alive = useAlive()
+  const [state, setState] = useState<AccessSecretState>({ status: 'loading' })
+  const reload = useCallback(async (): Promise<void> => {
     setState((current) => (current.status === 'ready' ? current : { status: 'loading' }))
     try {
       const result = await credentials.describe({ refs: [ZHIHU_CREDENTIAL_REF] })
@@ -493,8 +478,94 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
       setState({ status: 'error', error: cause instanceof Error ? cause.message : String(cause) })
     }
   }, [credentials, alive])
+  useEffect(() => { void reload() }, [reload])
+  return { state, reload }
+}
 
-  useEffect(() => { void load() }, [load])
+/**
+ * Key-gated surfaces stay unmounted until describe confirms a key.
+ * A failed read shows this card instead of firing quota or knowledge requests.
+ */
+export function ZhihuSecretUnavailable(props: { error: ClientText; onRetry(): void }): ReactNode {
+  const t = useT()
+  return (
+    <div className="dsh-ui-empty zhihu-secret-missing" data-testid="zhihu-secret-unavailable">
+      <p className="dsh-ui-error" role="alert">
+        {t(`读取失败：${clientText(props.error, t)}`, `Could not load: ${clientText(props.error, t)}`)}
+      </p>
+      <div className="dsh-ui-actions">
+        <ZhihuButton onClick={props.onRetry}>
+          {t('重试', 'Retry')}
+        </ZhihuButton>
+      </div>
+    </div>
+  )
+}
+
+/** Neutral card for key-gated surfaces while no Access Secret is configured. */
+export function ZhihuSecretMissing(props: { onGoSettings(): void }): ReactNode {
+  const t = useT()
+  return (
+    <div className="dsh-ui-empty zhihu-secret-missing" data-testid="zhihu-secret-missing">
+      <p>
+        {t('还没有配置 Access Secret', 'No Access Secret configured yet')}
+      </p>
+      <div className="dsh-ui-actions">
+        <ZhihuButton variant="primary" onClick={props.onGoSettings}>
+          {t('去设置', 'Go to settings')}
+        </ZhihuButton>
+      </div>
+    </div>
+  )
+}
+
+type VerifySource = 'save' | 'manual'
+type VerifyState =
+  | { status: 'idle' }
+  | { status: 'checking'; source: VerifySource }
+  | { status: 'valid'; source: VerifySource }
+  | { status: 'rejected'; source: VerifySource }
+  | { status: 'unknown'; source: VerifySource; message: ClientText }
+
+function SettingsSection(props: { credentials: CredentialsApi; rpc: RpcCaller; accessSecret: AccessSecretHook }): ReactNode {
+  const { credentials, rpc, accessSecret } = props
+  const { state, reload } = accessSecret
+  const t = useT()
+  const locale = useZhihuLocale()
+  const alive = useAlive()
+  const [keyDraft, setKeyDraft] = useState('')
+  const [pending, setPending] = useState<CredentialAction>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [failure, setFailure] = useState<ClientText | undefined>(undefined)
+  const [note, setNote] = useState<ClientText | undefined>(undefined)
+  const [verify, setVerify] = useState<VerifyState>({ status: 'idle' })
+  const verifying = verify.status === 'checking'
+  const busy = pending !== null || verifying
+  // Typing again means the previous feedback no longer describes the field.
+  const editDraft = (value: string) => { setKeyDraft(value); setNote(undefined); setVerify({ status: 'idle' }) }
+
+  /**
+   * The quota endpoint is free and uncounted (the service marks it counted =
+   * false and the client bypasses the call-policy guard for it), so it is the
+   * cheapest possible proof that a saved key actually works.
+   */
+  const verifyKey = useCallback(async (source: VerifySource): Promise<void> => {
+    setVerify({ status: 'checking', source })
+    try {
+      const result = await rpc.call(ZHIHU_RPC_CHANNEL, 'quota', {}) as ZhihuRpcResult
+      if (!alive.current) return
+      if (result.ok) { setVerify({ status: 'valid', source }); return }
+      const details = (result.error as { details?: Record<string, unknown> }).details ?? {}
+      if (details.upstreamCode === 20001 || details.status === 401 || details.status === 403) {
+        setVerify({ status: 'rejected', source })
+        return
+      }
+      setVerify({ status: 'unknown', source, message: result.error.message })
+    } catch (cause) {
+      if (!alive.current) return
+      setVerify({ status: 'unknown', source, message: cause instanceof Error ? cause.message : String(cause) })
+    }
+  }, [rpc, alive])
 
   if (state.status === 'loading') {
     return (
@@ -513,7 +584,7 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
           {t(`读取失败：${clientText(state.error, t)}`, `Could not load: ${clientText(state.error, t)}`)}
         </p>
         <div className="dsh-ui-actions">
-          <ZhihuButton onClick={() => void load()}>
+          <ZhihuButton onClick={() => void reload()}>
             {t('重试', 'Retry')}
           </ZhihuButton>
         </div>
@@ -530,7 +601,7 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
   const statusText = keyLocked
     ? t('由环境变量提供（只读）', 'Provided by an environment variable (read-only)')
     : configured
-      ? t(`已保存${credential?.source ? `（来源：${credential.source}）` : ''}`, `Saved${credential?.source ? ` (source: ${credential.source})` : ''}`)
+      ? t('已保存', 'Saved')
       : t('未配置', 'Not set')
   // A locked key needs the reader's attention but is not a failure, so it takes
   // the warning dot rather than the error one the old palette drew it with.
@@ -551,8 +622,9 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
       if (!alive.current) return
       if (!result.ok) { setFailure(result.error.message); return }
       setKeyDraft('')
-      setNote(['已保存。', 'Saved.'])
-      await load()
+      await reload()
+      if (!alive.current) return
+      void verifyKey('save')
     } catch (cause) {
       if (!alive.current) return
       setFailure(cause instanceof Error ? cause.message : String(cause))
@@ -574,7 +646,8 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
       if (!result.ok) { setFailure(result.error.message); return }
       setKeyDraft('')
       setNote(['已清除。', 'Cleared.'])
-      await load()
+      setVerify({ status: 'idle' })
+      await reload()
     } catch (cause) {
       if (!alive.current) return
       setFailure(cause instanceof Error ? cause.message : String(cause))
@@ -585,20 +658,32 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
 
   return (
     <SettingsShell>
-      <dl className="dsh-ui-readonly">
-        <dt>
-          {t('状态', 'Status')}
-        </dt>
-        <dd className="dsh-ui-row">
-          <StateDot state={dotState} />
-          {statusText}
-        </dd>
-      </dl>
       <div className="dsh-ui-field">
         <div className="dsh-ui-label-row">
           <span className="dsh-ui-label" id="zhihu-access-secret-label">Access Secret</span>
-          <ExternalLink url={ZHIHU_CONSOLE_URL}>{t('获取密钥', 'Get a key')}</ExternalLink>
+          <span className="dsh-ui-row">
+            <StateDot state={dotState} />
+            <span className="dsh-ui-meta">
+              {statusText}
+            </span>
+            {configured || keyLocked
+              ? <ExternalLink url={ZHIHU_CONSOLE_URL}>{t('管理密钥', 'Manage key')}</ExternalLink>
+              : null}
+          </span>
         </div>
+        {configured || keyLocked ? null : <ol className="zhihu-setup-steps" data-testid="zhihu-setup-steps">
+          <li>
+            {locale === 'en'
+              ? <>Open your <ExternalLink url={ZHIHU_CONSOLE_URL}>Zhihu Open Platform profile</ExternalLink></>
+              : <>打开<ExternalLink url={ZHIHU_CONSOLE_URL}>知乎开放平台个人中心</ExternalLink></>}
+          </li>
+          <li>
+            {t('登录知乎账号，创建并复制 Access Secret', 'Sign in to Zhihu, then create and copy an Access Secret')}
+          </li>
+          <li>
+            {t('粘贴到下面，点保存。', 'Paste it below and press save.')}
+          </li>
+        </ol>}
         {renderInput({
           type: 'password',
           className: 'zhihu-input',
@@ -608,6 +693,9 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
           'aria-label': 'Access Secret',
           onChange: editDraft,
         })}
+        <p className="dsh-ui-hint">
+          {t('密钥只保存在本机凭据库，不会发给模型。', 'The key stays in the local credential store and is never sent to the model.')}
+        </p>
         {draftFailure === undefined
           ? null
           : <p className="dsh-ui-error" role="alert">
@@ -622,7 +710,37 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
       {note !== undefined ? <p className="dsh-ui-notice" role="status">
         {clientText(note, t)}
       </p> : null}
+      {verify.status === 'checking' ? <p className="dsh-ui-hint" role="status" data-testid="zhihu-verify-result">
+        {verify.source === 'save'
+          ? activityText(t('已保存，正在验证…', 'Saved, verifying…'))
+          : activityText(t('正在验证…', 'Verifying…'))}
+      </p> : null}
+      {verify.status === 'valid' ? <p className="dsh-ui-notice" role="status" data-testid="zhihu-verify-result">
+        {verify.source === 'save' ? t('已保存，密钥有效', 'Saved — the key works') : t('密钥有效', 'The key works')}
+      </p> : null}
+      {verify.status === 'rejected' ? <p className="dsh-ui-error" role="alert" data-testid="zhihu-verify-result">
+        {verify.source === 'save'
+          ? t('已保存，但知乎拒绝了这个密钥，请检查是否复制完整', 'Saved, but Zhihu rejected this key; check that it was copied in full.')
+          : t('知乎拒绝了这个密钥，请检查是否复制完整', 'Zhihu rejected this key; check that it was copied in full.')}
+      </p> : null}
+      {verify.status === 'unknown' ? <p className="dsh-ui-hint" role="status" data-testid="zhihu-verify-result">
+        {verify.source === 'save'
+          ? t(`已保存，暂时无法验证：${clientText(verify.message, translator('zh'))}`, `Saved, but could not verify right now: ${clientText(verify.message, translator('en'))}`)
+          : t(`暂时无法验证：${clientText(verify.message, translator('zh'))}`, `Could not verify right now: ${clientText(verify.message, translator('en'))}`)}
+      </p> : null}
       <div className="dsh-ui-form-footer">
+        <ZhihuButton
+          variant="primary"
+          disabled={busy || keyLocked || keyValue.length === 0 || draftFailure !== undefined}
+          onClick={() => void save()}>
+          {pending === 'save' ? activityText(t('保存中…', 'Saving…')) : t('保存', 'Save')}
+        </ZhihuButton>
+        {configured || keyLocked ? <ZhihuButton
+          disabled={busy}
+          data-testid="zhihu-verify-key"
+          onClick={() => void verifyKey('manual')}>
+          {t('检查密钥', 'Check key')}
+        </ZhihuButton> : null}
         <ZhihuButton
           variant="danger"
           className="zhihu-button-danger"
@@ -630,12 +748,7 @@ function SettingsSection(props: { credentials: CredentialsApi }): ReactNode {
           onClick={() => setConfirmClear(true)}>
           {pending === 'clear' ? activityText(t('清除中…', 'Clearing…')) : t('清除', 'Clear')}
         </ZhihuButton>
-        <ZhihuButton
-          variant="primary"
-          disabled={busy || keyLocked || keyValue.length === 0 || draftFailure !== undefined}
-          onClick={() => void save()}>
-          {pending === 'save' ? activityText(t('保存中…', 'Saving…')) : t('保存', 'Save')}
-        </ZhihuButton>
+
       </div>
       <Modal
         open={confirmClear}
@@ -895,8 +1008,8 @@ type UsageLoad =
   | { status: 'ready'; days: DailyUsage[] }
   | { status: 'error'; error: ClientText }
 
-function UsageSection(props: { rpc: RpcCaller }): ReactNode {
-  const { rpc } = props
+function UsageSection(props: { rpc: RpcCaller; refreshNonce?: number }): ReactNode {
+  const { rpc, refreshNonce = 0 } = props
   const t = useT()
   const gateRef = useRef<ZhihuClientState | null>(null)
   if (!gateRef.current) gateRef.current = createZhihuClientState()
@@ -924,9 +1037,9 @@ function UsageSection(props: { rpc: RpcCaller }): ReactNode {
     }
   }, [gate, rpc])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, refreshNonce])
 
-  const sectionLabel = t('知乎调用用量', 'Zhihu call usage')
+  const sectionLabel = t('本机调用统计', 'Local call statistics')
   if (state.status === 'loading') {
     return (
       <section data-testid="zhihu-usage" aria-label={sectionLabel}>
@@ -957,12 +1070,12 @@ function UsageSection(props: { rpc: RpcCaller }): ReactNode {
   const times = t('次', '')
   return (
     <section className="dsh-ui-stack" data-testid="zhihu-usage" aria-label={sectionLabel}>
+      <h3 className="dsh-ui-heading">
+        {t('本机调用统计', 'Local call statistics')}
+      </h3>
       <p className="dsh-ui-help">
-        {t('本地调用计数，非知乎官方额度或费用。', 'Calls recorded locally; not Zhihu official quota or billing.')}
+        {t('本机记录，不是知乎账单。', 'Recorded locally; not a Zhihu bill.')}
       </p>
-      <div className="dsh-ui-actions">
-        <ZhihuButton onClick={() => void load()}>{t('刷新统计', 'Refresh')}</ZhihuButton>
-      </div>
       <div className="zhihu-usage-cards">
         <UsageCard label={t('今日调用', 'Today')} value={totals.todayCalls} unit={times} />
         <UsageCard label={t(`近 ${USAGE_DAYS} 天`, `Last ${USAGE_DAYS} days`)} value={totals.calls} unit={times} />
@@ -1028,15 +1141,15 @@ function UsageSection(props: { rpc: RpcCaller }): ReactNode {
 
 function UsageCard(props: { label: string; value: number; unit: string }): ReactNode {
   return (
-    <div className="dsh-ui-card dsh-ui-card--flat dsh-ui-list-row">
-      <span className="dsh-ui-meta">
-        {props.label}
-      </span>
-      <span className="dsh-ui-heading zhihu-usage-value">
+    <div className="dsh-ui-card dsh-ui-card--flat" data-testid="zhihu-usage-card">
+      <span className="zhihu-usage-figure">
         {String(props.value)}
-        <span className="dsh-ui-meta">
+        <span className="zhihu-usage-unit">
           {props.unit}
         </span>
+      </span>
+      <span className="zhihu-usage-caption">
+        {props.label}
       </span>
     </div>
   );
@@ -1257,19 +1370,27 @@ function KnowledgeSection(props: { rpc: RpcCaller }): ReactNode {
 // 面板与插槽注册
 // ---------------------------------------------------------------------------
 
-type Tab = 'settings' | 'usage' | 'quota' | 'knowledge' | 'test'
+type Tab = 'settings' | 'usage' | 'knowledge' | 'test'
 
 function tabLabel(tab: Tab, t: Translate): string {
   switch (tab) {
     case 'settings': return t('设置', 'Settings')
-    case 'usage': return t('统计', 'Stats')
-    case 'quota': return t('官方用量', 'Official quota')
+    case 'usage': return t('用量', 'Usage')
     case 'knowledge': return t('知识库', 'Knowledge base')
     case 'test': return t('测试', 'Test')
   }
 }
 
-export const SETTINGS_TABS: Tab[] = ['settings', 'usage', 'quota', 'knowledge', 'test']
+/** Every tab the panel can show; the knowledge tab is filtered out below the full tool scope. */
+export const SETTINGS_TABS: Tab[] = ['settings', 'usage', 'knowledge', 'test']
+
+/** Below the full scope the test selector offers only the search operations. */
+const SEARCH_SCOPE_TEST_MODES: readonly Mode[] = MODES.filter(item => item !== 'knowledge')
+
+function testOperationAvailable(operation: TestOperation, scope: ZhihuToolScope): boolean {
+  if (scope === 'full') return true
+  return (SEARCH_SCOPE_TEST_MODES as readonly string[]).includes(operation)
+}
 
 /**
  * Tabs that have been opened stay mounted (hidden when inactive), so their
@@ -1287,6 +1408,49 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
   const gate = gateRef.current
   const [tab, setTab] = useState<Tab>('settings')
   const [visited, setVisited] = useState<Tab[]>(['settings'])
+  const accessSecret = useZhihuAccessSecret(credentials)
+  const [toolScope, setToolScope] = useState<ZhihuToolScope | null>(null)
+  const [scopePending, setScopePending] = useState(false)
+  const [scopeLoadFailed, setScopeLoadFailed] = useState(false)
+  const [scopeSaveFailed, setScopeSaveFailed] = useState(false)
+  const [usageRefreshNonce, setUsageRefreshNonce] = useState(0)
+
+  // The scope is read once here rather than inside the switch, because the
+  // same value decides which tabs exist and which test operations are listed.
+  useEffect(() => {
+    let alive = true
+    rpc.call(ZHIHU_RPC_CHANNEL, 'tools.scope.get', {}).then(result => {
+      if (!alive) return
+      const value = result as { ok?: boolean; value?: { scope?: unknown } }
+      if (value?.ok && isZhihuToolScope(value.value?.scope)) setToolScope(value.value.scope)
+      else setScopeLoadFailed(true)
+    }, () => { if (alive) setScopeLoadFailed(true) })
+    return () => { alive = false }
+  }, [rpc])
+
+  const changeToolScope = (next: ZhihuToolScope) => {
+    if (scopePending || toolScope === null || next === toolScope) return
+    const previous = toolScope
+    setToolScope(next)
+    setScopeSaveFailed(false)
+    setScopePending(true)
+    rpc.call(ZHIHU_RPC_CHANNEL, 'tools.scope.set', { scope: next }).then(result => {
+      const value = result as { ok?: boolean; value?: { scope?: unknown } }
+      if (value?.ok && isZhihuToolScope(value.value?.scope)) setToolScope(value.value.scope)
+      else {
+        setToolScope(previous)
+        setScopeSaveFailed(true)
+      }
+    }, () => {
+      setToolScope(previous)
+      setScopeSaveFailed(true)
+    }).finally(() => setScopePending(false))
+  }
+
+  // Until the first read lands, the panel behaves as the narrowest scope.
+  const effectiveScope: ZhihuToolScope = toolScope ?? 'search'
+  const secretConfigured = accessSecret.state.status === 'ready' && accessSecret.state.credential?.configured === true
+  const secretKnownMissing = accessSecret.state.status === 'ready' && !secretConfigured
   const [query, setQuery] = useState('')
   const [testOperation, setTestOperation] = useState<TestOperation>('search')
   const isSearchOperation = (MODES as readonly string[]).includes(testOperation)
@@ -1301,6 +1465,24 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
 
   // Unmount (slot collapse, plugin unload): cancel the in-flight request.
   useEffect(() => () => gate.cancel(), [gate])
+
+  // Losing the full scope closes the knowledge tab and forgets it was opened,
+  // so its panel unmounts and widening again waits for a click to remount it.
+  useEffect(() => {
+    if (effectiveScope === 'full') return
+    if (tab === 'knowledge') setTab('settings')
+    setVisited((current) => current.includes('knowledge') ? current.filter((key) => key !== 'knowledge') : current)
+  }, [tab, effectiveScope])
+
+  // A test operation the narrower scope no longer lists falls back to search.
+  useEffect(() => {
+    if (testOperationAvailable(testOperation, effectiveScope)) return
+    setRevision(gate.noteInput())
+    setTestOperation('search')
+    setOutcome(null)
+    setPhase('idle')
+    setFailure(null)
+  }, [effectiveScope, testOperation, gate])
 
   const runSearch = useCallback(async () => {
     if (mode !== 'hot' && !query.trim()) return
@@ -1401,7 +1583,10 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
 
   // The primitive owns the roving tab stop and the arrow-key walk; the panel
   // ids stay the ones the panels below already carry.
-  const [firstTab, ...restTabs] = SETTINGS_TABS.map((key): SegmentedTab<Tab> => ({
+  const visibleTabs = effectiveScope === 'full'
+    ? SETTINGS_TABS
+    : SETTINGS_TABS.filter(key => key !== 'knowledge')
+  const [firstTab, ...restTabs] = visibleTabs.map((key): SegmentedTab<Tab> => ({
     value: key,
     label: tabLabel(key, t),
     id: `zhihu-tab-${key}`,
@@ -1413,14 +1598,30 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
     label={t('知乎分区', 'Zhihu sections')}
     className="zhihu-tabs"
     items={[firstTab, ...restTabs]} />
-  const panel = (key: Tab, content: ReactNode) => visited.includes(key) || key === tab
+  const panel = (key: Tab, content: ReactNode) => visibleTabs.includes(key) && (visited.includes(key) || key === tab)
     ? <div key={key} id={`zhihu-tabpanel-${key}`} role="tabpanel" aria-labelledby={`zhihu-tab-${key}`}
       hidden={key !== tab} className="dsh-ui-panel">
       {content}
     </div>
     : null
+  // Key-gated surfaces render nothing that fires a request until the describe
+  // read lands; a missing key swaps in the neutral card with a way out.
+  const secretState = accessSecret.state
+  const secretGate = (node: ReactNode): ReactNode => {
+    if (secretState.status === 'loading') {
+      return <p className="dsh-ui-hint" role="status">{t('正在读取凭证状态…', 'Loading credential status…')}</p>
+    }
+    if (secretState.status === 'error') {
+      return <ZhihuSecretUnavailable error={secretState.error} onRetry={() => { void accessSecret.reload() }} />
+    }
+    if (secretKnownMissing) return <ZhihuSecretMissing onGoSettings={() => onTabChange('settings')} />
+    return node
+  }
   const testPanel = <div className="dsh-ui-field">
-      <ZhihuTestSelector value={testOperation} onChange={onTestOperationChange} />
+      <ZhihuTestSelector value={testOperation} onChange={onTestOperationChange} toolScope={effectiveScope} />
+      <p className="dsh-ui-hint">
+        {t('手动执行，不自动重试；业务请求会消耗知乎额度。', 'Manual runs only, with no automatic retry; business requests consume Zhihu quota.')}
+      </p>
       {isSearchOperation ? <Fragment>
       <div className="dsh-ui-row">
         {mode === 'ask' ? renderSelect({
@@ -1493,17 +1694,32 @@ function ZhihuSettings(props: { rpc: RpcCaller; credentials: CredentialsApi }) {
       data-testid="zhihu-settings-embed"
       aria-label={t('知乎', 'Zhihu')}>
       {tablist}
-      {panel('settings', <Fragment><SettingsSection credentials={credentials} /><ZhihuSyncCredentials credentials={credentials} /><ZhihuCallPolicySection rpc={rpc} /></Fragment>)}
-      {panel('usage', <UsageSection rpc={rpc} />)}
-      {panel('quota', <ZhihuQuotaSection rpc={rpc} />)}
-      {panel('knowledge', <KnowledgeSection rpc={rpc} />)}
-      {panel('test', testPanel)}
+      {panel('settings', <Fragment>
+        <SettingsSection credentials={credentials} rpc={rpc} accessSecret={accessSecret} />
+        <ZhihuToolScopeSection
+          scope={toolScope}
+          loadFailed={scopeLoadFailed}
+          pending={scopePending}
+          saveFailed={scopeSaveFailed}
+          onChange={changeToolScope} />
+        {effectiveScope === 'full' ? <ZhihuSyncCredentials credentials={credentials} /> : null}
+      </Fragment>)}
+      {panel('usage', <Fragment>
+        <ZhihuCallPolicySection rpc={rpc} />
+        <div className="dsh-ui-actions">
+          <ZhihuButton onClick={() => setUsageRefreshNonce(current => current + 1)}>{t('刷新', 'Refresh')}</ZhihuButton>
+        </div>
+        {secretGate(<ZhihuQuotaSection rpc={rpc} refreshNonce={usageRefreshNonce} />)}
+        <UsageSection rpc={rpc} refreshNonce={usageRefreshNonce} />
+      </Fragment>)}
+      {panel('knowledge', secretGate(<KnowledgeSection rpc={rpc} />))}
+      {panel('test', secretGate(testPanel))}
     </section>
   )
 }
 
 /** Settings root: resolves the host locale once and hands it to every section. */
-function ZhihuSettingsRoot(props: Parameters<typeof ZhihuSettings>[0] & { locale?: HostLocaleService }) {
+export function ZhihuSettingsRoot(props: Parameters<typeof ZhihuSettings>[0] & { locale?: HostLocaleService }) {
   const { locale, ...rest } = props
   const active = useHostLocale(locale)
   return <ZhihuLocaleContext.Provider value={active}><ZhihuSettings {...rest} /></ZhihuLocaleContext.Provider>

@@ -228,11 +228,19 @@ describe('actual protection across public DSH entries', () => {
     await mkdir(join(directory, 'request.lock'))
     await service.dispose()
   })
-  it('shows explicit protection limits without pretending to know wallet balances', () => {
+  it('renders the call protection heading and loading copy before the status read settles', () => {
     const html = renderToStaticMarkup(createElement(ZhihuCallPolicySection, { rpc: { async call() { throw new Error('SSR must not fetch') } } }))
-    expect(html).toContain('调用统计不是账单')
-    expect(html).toContain('付费须在插件配置显式启用')
-    expect(html).not.toContain('充值余额：')
+    expect(html).toContain('调用保护')
+    expect(html).toContain('读取保护配置…')
+    expect(html).not.toContain('已显式允许付费')
+    expect(html).not.toContain('按各接口官方免费额度调用')
+  })
+  it('summarizes a loaded policy as free allowance or an explicit paid opt-in', () => {
+    const free = renderToStaticMarkup(createElement(ZhihuCallPolicySummary, { policy: { allowPaid: false } }))
+    const paid = renderToStaticMarkup(createElement(ZhihuCallPolicySummary, { policy: { allowPaid: true } }))
+    expect(free).toContain('按各接口官方免费额度调用')
+    expect(paid).toContain('已显式允许付费')
+    expect(free).not.toContain('已显式允许付费')
   })
 })
 

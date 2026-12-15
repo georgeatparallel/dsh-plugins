@@ -533,7 +533,8 @@ describe('study routing', () => {
     const registered: string[] = []
     const ctx = {
       effect(setup: () => void) { setup() },
-      skills: { register(skill: { name: string; content: string }) { registered.push(`${skill.name}:${skill.content}`) } },
+      skills: { register(skill: { name: string; content: string }) { registered.push(`${skill.name}:${skill.content}`); return () => {} } },
+      zhihu: { toolScope: () => 'full', onToolScopeChange: () => () => {} },
     }
     studyPlugin.apply(ctx as unknown as Context)
     expect(registered.map(item => item.split(':')[0])).toEqual(ZHIHU_STUDY_SKILLS.map(skill => skill.name))
@@ -541,6 +542,35 @@ describe('study routing', () => {
     expect(registered.join('\n')).toContain('zhihu_study_report')
     expect(registered.join('\n')).toContain('问题回答摘要')
     expect(registered.join('\n')).not.toContain('developer-cdn.zhihu.com')
+  })
+
+  it('keeps skill routes out of the search scope and swaps them with live scope changes', () => {
+    let scope = 'search'
+    const listeners = new Set<(next: string) => void>()
+    const active = new Map<string, number>()
+    const ctx = {
+      effect(setup: () => void) { setup() },
+      skills: { register(skill: { name: string }) {
+        active.set(skill.name, (active.get(skill.name) ?? 0) + 1)
+        return () => { active.set(skill.name, (active.get(skill.name) ?? 1) - 1) }
+      } },
+      zhihu: {
+        toolScope: () => scope,
+        onToolScopeChange: (listener: (next: string) => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+      },
+    }
+    studyPlugin.apply(ctx as unknown as Context)
+    const activeNames = () => [...active.entries()].filter(([, count]) => count > 0).map(([name]) => name).sort()
+    expect(activeNames()).toEqual([])
+    scope = 'research'
+    for (const listener of [...listeners]) listener('research')
+    expect(activeNames()).toEqual([...ZHIHU_STUDY_SKILLS.map(skill => skill.name)].sort())
+    scope = 'search'
+    for (const listener of [...listeners]) listener('search')
+    expect(activeNames()).toEqual([])
+    scope = 'full'
+    for (const listener of [...listeners]) listener('full')
+    expect(activeNames()).toEqual([...ZHIHU_STUDY_SKILLS.map(skill => skill.name)].sort())
   })
 
   it('serves evidence through the service without marking it finished', async () => {
@@ -561,7 +591,7 @@ describe('study routing', () => {
     const skills: string[] = []
     const ctx = new Context()
     const provide = ctx.provide.bind(ctx) as (name: string, value: unknown) => void
-    provide('zhihu', { run: async (execute: (signal: AbortSignal) => Promise<unknown>, signal: AbortSignal) => execute(signal), toolOptions: {} })
+    provide('zhihu', { run: async (execute: (signal: AbortSignal) => Promise<unknown>, signal: AbortSignal) => execute(signal), toolOptions: {}, toolScope: () => 'full', onToolScopeChange: () => () => {} })
     provide('tools', { register(tool: { name: string }) { names.push(tool.name); return () => {} } })
     const toolsFiber = ctx.plugin(toolsPlugin)
     const studyFiber = ctx.plugin(studyPlugin)
