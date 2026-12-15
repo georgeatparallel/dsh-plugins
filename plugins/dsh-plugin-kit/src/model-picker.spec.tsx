@@ -2,7 +2,7 @@ import { act, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
+import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   MODEL_PICKER_FACTORY, renderModelPicker, useModelMenuAnchor, type ModelPickerProps, type RenderFactorySlot,
 } from './model-picker.tsx'

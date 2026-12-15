@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ShortcutCatalogEntry, ShortcutFixedCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { NormalizedBinding, ShortcutBinding, ShortcutConfigSnapshot, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
@@ -66,7 +66,7 @@ afterEach(async () => {
 describe('ShortcutsSettings', () => {
   it('searches labels, aliases, keys and IDs and updates reactive catalogs with read-only rows', async () => {
     const search = document.querySelector('input')!
-    const query = async (value: string) => { await act(async () => { search.value = value; Simulate.change(search) }) }
+    const query = async (value: string) => { await act(async () => { changeValue(search, { target: { value } }) }) }
     for (const value of ['Find', 'find command', 'Ctrl+K', 'app.find']) {
       await query(value)
       expect(container.querySelector('[data-command-id="app.find"]')).not.toBeNull()

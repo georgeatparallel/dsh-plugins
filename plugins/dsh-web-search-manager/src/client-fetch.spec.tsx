@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue, dragStart, drop, keyDown } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -50,7 +50,7 @@ async function mount(providers: ProviderView[], settings: Partial<WebSettings> =
   const handle = (kind: 'search' | 'fetch', id: string) => row(kind, id).querySelector<HTMLButtonElement>('.web-search-drag-handle')!
   const ids = (kind: 'search' | 'fetch') => [...dom.window.document.querySelectorAll(`[data-testid^="web-${kind}-rank-"]`)].map(node => node.getAttribute('data-testid')!.replace(`web-${kind}-rank-`, ''))
   const click = async (element: HTMLElement) => act(async () => element.click())
-  const arrow = async (kind: 'search' | 'fetch', id: string, key: string) => act(async () => Simulate.keyDown(handle(kind, id), { key }))
+  const arrow = async (kind: 'search' | 'fetch', id: string, key: string) => act(async () => keyDown(handle(kind, id), { key }))
   return { dom, row, toggle, handle, ids, click, arrow, call, updates, set, credentials,
     get current() { return current },
     fail(value: boolean) { fail = value },
@@ -85,8 +85,8 @@ describe('fetch provider settings UI', () => {
       expect(ui.current.settings.fetchOrder).toEqual(['gone', 'same', 'other'])
       expect(ui.current.settings.searchOrder).toEqual(['same', 'other'])
       const transfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), setDragImage: vi.fn() }
-      await act(async () => Simulate.dragStart(ui.handle('fetch', 'other'), { dataTransfer: transfer } as never))
-      await act(async () => Simulate.drop(ui.row('fetch', 'gone'), { dataTransfer: transfer } as never))
+      await act(async () => dragStart(ui.handle('fetch', 'other'), { dataTransfer: transfer } as never))
+      await act(async () => drop(ui.row('fetch', 'gone'), { dataTransfer: transfer } as never))
       await act(async () => vi.advanceTimersByTimeAsync(0))
       expect(ui.current.settings.fetchOrder).toEqual(['other', 'gone', 'same'])
       expect(ui.row('fetch', 'other').dataset.inUse).toBe('true')
@@ -111,10 +111,10 @@ describe('fetch provider settings UI', () => {
     const ui = await mount(owned)
     try {
       const input = (kind: 'search' | 'fetch') => ui.row(kind, 'same').querySelector<HTMLInputElement>('input[type="password"]')!
-      await act(async () => Simulate.change(input('search'), { target: { value: 'search-draft' } } as never))
-      await act(async () => Simulate.change(input('fetch'), { target: { value: 'fetch-draft' } } as never))
+      await act(async () => changeValue(input('search'), { target: { value: 'search-draft' } } as never))
+      await act(async () => changeValue(input('fetch'), { target: { value: 'fetch-draft' } } as never))
       const limit = ui.dom.window.document.querySelector<HTMLInputElement>('input[min="1"][max="20"]')!
-      await act(async () => Simulate.change(limit, { target: { value: '9' } } as never))
+      await act(async () => changeValue(limit, { target: { value: '9' } } as never))
       ui.fail(true)
       await ui.arrow('fetch', 'same', 'ArrowDown')
       ui.hold()

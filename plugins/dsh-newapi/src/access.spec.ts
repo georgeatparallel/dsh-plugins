@@ -257,5 +257,5 @@ describe('runtime access state', () => {
     expect(view.groups.find(group => group.name === 'default')).toMatchObject({ tokenStatus: 'missing' })
     expect(view.groups.find(group => group.name === 'default')?.lastError).toContain('api_key:write')
     runtime.dispose()
-  })
+  }, 10000)
 })

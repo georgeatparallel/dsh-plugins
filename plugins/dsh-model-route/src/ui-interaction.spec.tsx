@@ -2,6 +2,7 @@ import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
+import { change as changeValue } from '@dsh-test/react-events'
 import { ModelMenu } from './ui.tsx'
 import { parseModelMenuChoices } from './catalog.ts'
 
@@ -56,8 +57,7 @@ describe('mounted ModelMenu interaction', () => {
     expect(dom.window.document.querySelector('[role="menuitem"]')?.textContent).toContain('模型')
     await act(async () => dom.window.document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click())
     const search = dom.window.document.querySelector<HTMLInputElement>('[role="searchbox"]')!
-    const { Simulate } = await import('react-dom/test-utils')
-    await act(async () => Simulate.change(search, { target: { value: 'missing' } } as never))
+    await act(async () => changeValue(search, { target: { value: 'missing' } } as never))
     expect(dom.window.document.querySelector('[role="status"]')?.textContent).toBe('没有匹配的模型')
     await act(async () => render('en-US'))
     expect(search.value).toBe('missing')
@@ -251,17 +251,16 @@ describe('mounted ModelMenu interaction', () => {
     expect(dom.window.document.querySelector('[role="menuitem"]')).toBeNull()
     const search = dom.window.document.querySelector<HTMLInputElement>('[role="searchbox"]')
     expect(search).not.toBeNull()
-    const { Simulate } = await import('react-dom/test-utils')
     const rows = () => Array.from(dom.window.document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))
-    await act(async () => Simulate.change(search!, { target: { value: 'account' } } as never))
+    await act(async () => changeValue(search!, { target: { value: 'account' } } as never))
     // Provider display name matches every model of that group.
     expect(rows().length).toBe(5)
-    await act(async () => Simulate.change(search!, { target: { value: 'OPENAI' } } as never))
+    await act(async () => changeValue(search!, { target: { value: 'OPENAI' } } as never))
     expect(rows().map(row => row.textContent)).toEqual(['GPT-5'])
     // The model id matches too, case-insensitively.
-    await act(async () => Simulate.change(search!, { target: { value: 'GPT-5' } } as never))
+    await act(async () => changeValue(search!, { target: { value: 'GPT-5' } } as never))
     expect(rows().map(row => row.textContent)).toEqual(['GPT-5'])
-    await act(async () => Simulate.change(search!, { target: { value: 'no-such-model' } } as never))
+    await act(async () => changeValue(search!, { target: { value: 'no-such-model' } } as never))
     expect(dom.window.document.querySelector('[role="status"]')?.textContent).toBe('No matching models')
     expect(picks).not.toHaveBeenCalled()
     expect(effortsPick).not.toHaveBeenCalled()
@@ -322,10 +321,9 @@ describe('mounted ModelMenu interaction', () => {
     expect(nodes().map(node => node.hasAttribute('data-covered'))).toEqual([true, true, true, false])
     expect(nodes()[0]!.closest('[aria-hidden]')).toBe(dom.window.document.querySelector('.dsh-model-menu-sliderTrack'))
     const firstNodes = nodes()
-    const { Simulate } = await import('react-dom/test-utils')
     // Dragging previews without writing on every step; the same rail/thumb
     // nodes keep animating instead of remounting.
-    await act(async () => Simulate.change(slider, { target: { value: '1' } } as never))
+    await act(async () => changeValue(slider, { target: { value: '1' } } as never))
     expect(effortsPick).not.toHaveBeenCalled()
     expect(slider.value).toBe('1')
     expect(rail.style.getPropertyValue('--_p')).toBe('33')
@@ -337,12 +335,12 @@ describe('mounted ModelMenu interaction', () => {
     await act(async () => slider.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })))
     expect(effortsPick.mock.calls).toEqual([['low']])
     // Keyboard path previews, then commits on key up.
-    await act(async () => Simulate.change(slider, { target: { value: '3' } } as never))
+    await act(async () => changeValue(slider, { target: { value: '3' } } as never))
     expect(effortsPick).toHaveBeenCalledTimes(1)
     await act(async () => slider.dispatchEvent(new dom.window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true })))
     expect(effortsPick).toHaveBeenLastCalledWith('max')
     // The default row commits undefined; the menu stays open.
-    await act(async () => Simulate.change(slider, { target: { value: '0' } } as never))
+    await act(async () => changeValue(slider, { target: { value: '0' } } as never))
     await act(async () => slider.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })))
     expect(effortsPick).toHaveBeenLastCalledWith(undefined)
     expect(dom.window.document.querySelector('[role="searchbox"]')).not.toBeNull()
@@ -417,8 +415,7 @@ describe('mounted ModelMenu interaction', () => {
     // Search stays editable while busy.
     const search = dom.window.document.querySelector<HTMLInputElement>('[role="searchbox"]')!
     expect(search.disabled).toBe(false)
-    const { Simulate } = await import('react-dom/test-utils')
-    await act(async () => Simulate.change(search, { target: { value: 'two' } } as never))
+    await act(async () => changeValue(search, { target: { value: 'two' } } as never))
     expect(search.value).toBe('two')
     // Clearing busy restores selection.
     await act(async () => root.render(createElement(Picker, { busy: false })))
@@ -468,8 +465,7 @@ describe('mounted ModelMenu interaction', () => {
     await act(async () => (dom.window.document.getElementById('trigger') as HTMLButtonElement).click())
     const slider = dom.window.document.querySelector<HTMLInputElement>('input[type="range"]')!
     expect(slider.disabled).toBe(false)
-    const { Simulate } = await import('react-dom/test-utils')
-    await act(async () => Simulate.change(slider, { target: { value: '2' } } as never))
+    await act(async () => changeValue(slider, { target: { value: '2' } } as never))
     expect(slider.value).toBe('2')
     await act(async () => slider.dispatchEvent(new dom.window.Event('pointerup', { bubbles: true })))
     expect(effortPicks).not.toHaveBeenCalled()
@@ -497,11 +493,10 @@ describe('mounted ModelMenu interaction', () => {
     }
     await act(async () => root.render(createElement(Picker, { choices: first, effort: 'high' })))
     await act(async () => (dom.window.document.getElementById('trigger') as HTMLButtonElement).click())
-    const { Simulate } = await import('react-dom/test-utils')
     const search = dom.window.document.querySelector<HTMLInputElement>('[role="searchbox"]')!
     const menu = dom.window.document.querySelector('.dsh-model-menu-menu')!
     const groups = dom.window.document.querySelector<HTMLElement>('.dsh-model-menu-groups')!
-    await act(async () => Simulate.change(search, { target: { value: 'Tw' } } as never))
+    await act(async () => changeValue(search, { target: { value: 'Tw' } } as never))
     search.focus()
     groups.scrollTop = 48
     await act(async () => root.render(createElement(Picker, { choices: again, effort: 'low' })))

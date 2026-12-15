@@ -1,4 +1,4 @@
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
+import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { expect, it, vi } from 'vitest'
 import { installTemporaryWorkspacePicker } from './temporary-picker.tsx'
 import { TEMP_WORKSPACE_FLOW_SLOT } from './contracts.ts'

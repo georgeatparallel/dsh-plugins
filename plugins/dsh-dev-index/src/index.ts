@@ -4,7 +4,7 @@ import type { ToolDefinition } from "@deepseek-ai/dsh-tools";
 import { CREATOR_PRESET_ID } from "@klarkxy/dsh-plugin-kit/contracts";
 import { installPluginLogger } from "@klarkxy/dsh-plugin-kit/logger";
 
-import { CREATOR_GUIDANCE } from "./creator-guidance.js";
+import { CREATOR_GUIDANCE, CREATOR_GUIDANCE_SECTION } from "./creator-guidance.js";
 import { DocsClient } from "./docs.js";
 import { docsTool } from "./docs-tools.js";
 import { GitHubClient } from "./github.js";
@@ -37,7 +37,10 @@ export interface CreatorPromptHost {
     include?(source: CreatorToolRegistry): () => void;
     setRoot?: unknown;
   };
-  systemPrompt: { section(section: PromptSection): () => void };
+  systemPrompt: {
+    section(section: PromptSection): () => void;
+    getSectionOrder?(name: "TOOLS_SDK"): number;
+  };
   agentPresets: { composedPreset(context: Context): string | undefined };
   effect(callback: () => () => void | Promise<void>, label: string): () => void;
 }
@@ -83,9 +86,12 @@ export function apply(ctx: Context & CreatorPromptHost, config: Config): void {
     const creatorOnly: LegacyToolRegistrationOptions = { when: ({ agent }) => isCreator(agent) };
     for (const tool of definitions) ctx.effect(() => ctx.tools.register(tool, creatorOnly), "dsh-dev-index.creator-tool");
   }
+  // Only ctx.tools.register() renders ToolDefinition.guidance, so entries an
+  // inclusion offers never show theirs; per-Agent providers carry their own
+  // section. Legacy hosts without named orders keep the original placement.
   ctx.effect(() => ctx.systemPrompt.section({
-    name: "dsh-dev-index.creator-docs",
-    order: 100,
+    name: CREATOR_GUIDANCE_SECTION,
+    order: ctx.systemPrompt.getSectionOrder?.("TOOLS_SDK") ?? 100,
     text: ({ agent }) => isCreator(agent) ? CREATOR_GUIDANCE : "",
   }), "dsh-dev-index.creator-docs");
 }

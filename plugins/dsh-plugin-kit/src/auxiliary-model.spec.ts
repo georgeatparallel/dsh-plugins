@@ -5,6 +5,7 @@ import {
   AUXILIARY_MODEL_NS, AUXILIARY_MODEL_SERVICE, getAuxiliaryModel,
 } from './contracts.ts'
 import { retainAuxiliaryModel } from './auxiliary-model.ts'
+import { cordisRoot } from './cordis-root.ts'
 
 interface FakeDomain {
   table(name: string): { get(key: string): unknown; put(key: string, value: unknown): Promise<void> }
@@ -76,7 +77,7 @@ async function participant(appCtx: Context) {
 }
 
 function sharedState(appCtx: Context) {
-  return appCtx.root.get(AUXILIARY_MODEL_SERVICE, false) as { snapshot(): { revision: number; model: unknown }; users: number } | undefined
+  return cordisRoot<Context>(appCtx).get(AUXILIARY_MODEL_SERVICE, false) as { snapshot(): { revision: number; model: unknown }; users: number } | undefined
 }
 
 function auxProvider(appCtx: Context): ModelSettingsProvider | undefined {
@@ -101,7 +102,7 @@ describe('retainAuxiliaryModel', () => {
     await releaseA()
     expect(sharedState(ctx)?.users).toBe(1)
     await b.release()
-    await vi.waitFor(() => { if (ctx.root.get(AUXILIARY_MODEL_SERVICE, false) !== undefined) throw new Error('still provided') })
+    await vi.waitFor(() => { if (cordisRoot<Context>(ctx).get(AUXILIARY_MODEL_SERVICE, false) !== undefined) throw new Error('still provided') })
     await ctx.fiber.dispose()
   })
 
@@ -190,7 +191,7 @@ describe('retainAuxiliaryModel', () => {
 
   it('rethrows a sticky snapshot failure to readers', () => {
     const ctx = app(host())
-    ctx.root.provide(AUXILIARY_MODEL_SERVICE, { snapshot() { throw new Error('storage corrupted') } })
+    cordisRoot<Context>(ctx).provide(AUXILIARY_MODEL_SERVICE, { snapshot() { throw new Error('storage corrupted') } })
     expect(() => getAuxiliaryModel(ctx)).toThrow('storage corrupted')
     ctx.fiber.dispose()
   })
@@ -216,7 +217,7 @@ describe('retainAuxiliaryModel', () => {
     ctx.provide('storageDomain', fakeStorage().storageDomain)
     await expect(retainAuxiliaryModel(ctx)).rejects.toThrow(/webServer|connection/)
     await expect(retainAuxiliaryModel(ctx)).rejects.toThrow(/webServer|connection/)
-    expect(ctx.root.get(AUXILIARY_MODEL_SERVICE, false)).toBeUndefined()
+    expect(cordisRoot<Context>(ctx).get(AUXILIARY_MODEL_SERVICE, false)).toBeUndefined()
     await ctx.fiber.dispose()
   })
 
@@ -306,7 +307,7 @@ describe('retainAuxiliaryModel', () => {
     // A superseded-init rejection must not surface as an unhandled rejection
     // while the test is still asserting on the live scope.
     void retaining.catch(() => {})
-    await vi.waitFor(() => { if (!ctx.root.get(AUXILIARY_MODEL_SERVICE, false)) throw new Error('no state') })
+    await vi.waitFor(() => { if (!cordisRoot<Context>(ctx).get(AUXILIARY_MODEL_SERVICE, false)) throw new Error('no state') })
     await new Promise(resolve => setTimeout(resolve, 20)) // gen1's open() entered
     await unprovide(); events.push('unprovided')
     const second = { storageDomain: { open: async () => {

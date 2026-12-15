@@ -413,7 +413,7 @@ describe('batch-two display components', () => {
       await act(async () => root.render(<WidgetCard view={{ type: 'image' as const, src: 'docs/shot.png', alt: 'Shot' }} t={t} labels={labels} resolveImage={createWorkspaceImageResolver(getWorkspaceImageReader, 's1')} />))
       await act(async () => { await new Promise(done => setTimeout(done, 0)) })
       expect(document.querySelector('.dvui-image-fallback')!.textContent).toBe('Shot')
-      setWorkspaceImageReader(async () => ({ ok: true as const, value: { data: new Uint8Array([1]) } }))
+      await act(async () => { setWorkspaceImageReader(async () => ({ ok: true as const, value: { data: new Uint8Array([1]) } })) })
       await act(async () => { await new Promise(done => setTimeout(done, 0)) })
       expect((document.querySelector('img.dvui-image-img') as HTMLImageElement).getAttribute('src')).toBe('blob:late')
       await act(async () => root.unmount())

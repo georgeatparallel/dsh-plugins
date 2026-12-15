@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { cordisRoot } from '@klarkxy/dsh-plugin-kit/cordis-root'
 import { registerHostRpc, type HostRpcContext } from '@klarkxy/dsh-plugin-kit/host-rpc'
 import { installPluginLogger } from '@klarkxy/dsh-plugin-kit/logger'
 import {
@@ -241,7 +242,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function readOptionalService(host: HostContext, name: string): unknown {
-  const scopes = [host, host.root].filter((scope): scope is NonNullable<typeof scope> => Boolean(scope))
+  const scopes = [host, cordisRoot<HostContext['root']>(host)].filter((scope): scope is NonNullable<typeof scope> => Boolean(scope))
   const seen = new Set<object>()
   for (const scope of scopes) {
     if (seen.has(scope)) continue

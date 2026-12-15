@@ -7,7 +7,7 @@
  * storage domain, the Typert change stream, the RPC channel and the
  * model-settings provider all live and die with the shared owner — never
  * with a business plugin's fiber. Every bundler's own copy of this module
- * rendezvous through `ctx.root`, so no participant depends on another being
+ * rendezvous through the Cordis root context, so no participant depends on another being
  * enabled.
  *
  * Concurrency:
@@ -28,6 +28,7 @@ import {
   AUXILIARY_MODEL_CHANNEL, AUXILIARY_MODEL_CHANGES_IDENTITY, AUXILIARY_MODEL_NS,
   AUXILIARY_MODEL_SERVICE, type AuxiliaryModelDefaults, type AuxiliaryModelShared, type RpcResult,
 } from './contracts.ts'
+import { cordisRoot } from './cordis-root.ts'
 import { registerHostRpc, type HostRpcContext } from './host-rpc.ts'
 import { createPluginLogger } from './logger.ts'
 import { createModelSettingsChanges } from './model-settings-changes.ts'
@@ -169,7 +170,7 @@ function setSharedModel(state: SharedState, ctx: Context, input: unknown, expect
       'Updated global auxiliary model default.',
       { revision: next.revision, provider: next.model?.provider ?? null, model: next.model?.model ?? null },
     )
-    notifyModelSettingsChanged(ctx.root, AUXILIARY_MODEL_NS, next.revision)
+    notifyModelSettingsChanged(cordisRoot<Context>(ctx), AUXILIARY_MODEL_NS, next.revision)
     return next
   })
   // The tail itself never rejects: a failed commit must not poison later writes.
@@ -300,7 +301,7 @@ function initScope(state: SharedState, ctx: Context, scope: Scope): Promise<void
 function teardown(state: SharedState, ctx: Context): Promise<void> {
   if (!state.closing) {
     state.closed = true
-    const root = ctx.root as unknown as RootLike
+    const root = cordisRoot<RootLike>(ctx)
     state.closing = (async () => {
       // A still-opening init settles here so its domain/fiber are disposed.
       await state.scopeInit?.catch(() => {})
@@ -326,7 +327,7 @@ function teardown(state: SharedState, ctx: Context): Promise<void> {
 }
 
 function createSharedState(ctx: Context): SharedState {
-  const root = ctx.root as unknown as RootLike
+  const root = cordisRoot<RootLike>(ctx)
   const state: SharedState = {
     users: 0, closed: false, available: false, generation: 0, tail: Promise.resolve(),
     data: { revision: 0, model: null },
@@ -379,7 +380,7 @@ function createSharedState(ctx: Context): SharedState {
 }
 
 async function obtainShared(ctx: Context): Promise<SharedState> {
-  const root = ctx.root as unknown as RootLike
+  const root = cordisRoot<RootLike>(ctx)
   for (;;) {
     const existing = root.get(AUXILIARY_MODEL_SERVICE, false) as SharedState | undefined
     if (existing) {

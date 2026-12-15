@@ -1,7 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SlotCore, type StoredEntry } from '@deepseek-ai/dsh-client-ui-slots'
+import { SlotCore, type StoredEntry } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { describe, expect, it } from 'vitest'
 import { SESSION_SETTINGS_ITEM_SLOT, SESSION_SETTINGS_SECTION_ID, SETTINGS_SECTION_ICON_SLOT } from './contracts.ts'
+import { cordisRoot } from './cordis-root.ts'
 import { IconSessionSettings, registerSessionSettingsItem } from './client-utils.ts'
 
 /*
@@ -123,7 +124,7 @@ function registerSessionSettingsItemCopy(
   component: (props: never) => unknown,
 ): () => void {
   const slots = (ctx as unknown as { slots: SlotsLike }).slots
-  const root = ctx.root as unknown as RootLike
+  const root = cordisRoot(ctx) as RootLike
   const acquire = (): { retain(): void; release(): void } => {
     const existing = root.get('dshSessionSettingsPage', false) as { retain(): void; release(): void } | undefined
     if (existing) return existing

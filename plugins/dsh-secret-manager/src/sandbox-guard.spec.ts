@@ -22,19 +22,23 @@ describe('credential file target resolution and sandbox masking', () => {
       wslUsersRoot: '/nonexistent-wsl',
     })
     const paths = defaults.map(entry => entry.path)
-    expect(paths).toContain('/custom/dsh-home/.credentials.yaml')
-    expect(paths).toContain('/home/dev/.aws/credentials')
-    expect(paths).toContain('/home/dev/.config/gcloud')
-    expect(paths).toContain('/home/dev/.cargo/credentials.toml')
-    expect(paths).not.toContain('/home/dev/.ssh')
-    expect(paths).not.toContain('/home/dev/.npmrc')
+    expect(paths).toContain(path.resolve('/custom/dsh-home/.credentials.yaml'))
+    expect(paths).toContain(path.join('/home/dev', '.aws', 'credentials'))
+    expect(paths).toContain(path.join('/home/dev', '.config', 'gcloud'))
+    expect(paths).toContain(path.join('/home/dev', '.cargo', 'credentials.toml'))
+    expect(paths).not.toContain(path.join('/home/dev', '.ssh'))
+    expect(paths).not.toContain(path.join('/home/dev', '.npmrc'))
 
     const withGitAndNpm = resolveMaskedTargets(
       resolveSandboxGuardConfig({ maskGroups: ['dsh', 'git', 'npm'] }),
       { homeDir: '/home/dev', platform: 'linux', wslUsersRoot: '/nonexistent-wsl' },
     )
     expect(withGitAndNpm.map(entry => entry.path)).toEqual(
-      expect.arrayContaining(['/home/dev/.ssh', '/home/dev/.config/gh/hosts.yml', '/home/dev/.npmrc']),
+      expect.arrayContaining([
+        path.join('/home/dev', '.ssh'),
+        path.join('/home/dev', '.config', 'gh', 'hosts.yml'),
+        path.join('/home/dev', '.npmrc'),
+      ]),
     )
   })
 

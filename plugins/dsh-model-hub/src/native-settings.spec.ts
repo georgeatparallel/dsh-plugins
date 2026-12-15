@@ -57,25 +57,25 @@ describe('native SettingsForms projection and mutation', () => {
     const host = await nativeSettings(schema, { provider: 'a', model: 'b' }, 'value-projection')
     expect(host.descriptors()[0]).toMatchObject({ value: { provider: 'a', model: 'b' } })
   })
-  it('keeps the pinned native subagent current() usable through repair, enable and last-route removal', async () => {
+  it('keeps the pinned native subagent allowedRoutes() usable through repair, enable and last-route removal', async () => {
     // Resolve this package's pinned test dependency directly;
     // Model Hub does not add a runtime copy of this host-provided service.
     const nativeRequire = createRequire(new URL('../package.json', import.meta.url))
     const { default: NativeSelection } = await import(pathToFileURL(nativeRequire.resolve('@deepseek-ai/dsh-tool-subagent/model-selection-settings')).href)
     const host = await nativeSettings(NativeSelection.Config, { enabled: true, allowedModels: [] }, CAST_NAMESPACE)
     const selection = new NativeSelection(host.ctx, {
-      enabled: { get: () => host.read().enabled }, allowedModels: { get: () => host.read().allowedModels },
+      enabled: { get: () => host.read().enabled }, allowedModels: { get: () => host.read().allowedModels }, defaultModel: { get: () => undefined },
     })
     const cast = createCast({ describe: host.descriptors, mutate: (ns, ops, revision) => host.ctx.settings.mutate(ns, ops, revision) })
-    expect(() => selection.current()).toThrow('at least one allowed model')
+    expect(() => selection.allowedRoutes()).toThrow('at least one allowed model')
     await cast.setEnabled(false, cast.getCast().revision)
-    expect(selection.current()).toEqual({ enabled: false, allowedModels: [] })
+    expect(selection.allowedRoutes()).toBeUndefined()
     await expect(cast.setEnabled(true, cast.getCast().revision)).rejects.toThrow('Add a model')
     await cast.addRoute({ provider: 'p', model: 'one' }, cast.getCast().revision)
     await cast.setEnabled(true, cast.getCast().revision)
-    expect(selection.current()).toEqual({ enabled: true, allowedModels: [{ provider: 'p', model: 'one' }] })
+    expect(selection.allowedRoutes()).toEqual([{ provider: 'p', model: 'one' }])
     await cast.removeRoute(0, cast.getCast().revision)
-    expect(selection.current()).toEqual({ enabled: false, allowedModels: [] })
+    expect(selection.allowedRoutes()).toBeUndefined()
   })
   it('retains sibling fields inside a shaped route and accepts a marked root transform', async () => {
     const route = Schema.object({ provider: Schema.string().default(''), model: Schema.string().default(''), reasoningEffort: Schema.string(), prompt: Schema.string() })

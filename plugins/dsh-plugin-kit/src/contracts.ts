@@ -1,5 +1,6 @@
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { modelRouteOverride, type ModelRoute } from '@klarkxy/dsh-model-route'
+import { cordisRoot } from './cordis-root.ts'
 
 /**
  * The canonical home is @klarkxy/dsh-model-route; re-exported here so existing
@@ -285,7 +286,9 @@ export interface AuxiliaryModelShared {
 }
 
 function sharedAuxiliaryModel(host: unknown): AuxiliaryModelShared | undefined {
-  const root = (host as { root?: unknown } | undefined)?.root as { get?(name: string, strict?: boolean): unknown } | undefined
+  const root = host && typeof host === 'object'
+    ? cordisRoot<{ get?(name: string, strict?: boolean): unknown } | undefined>(host)
+    : undefined
   try {
     const shared = root?.get?.(AUXILIARY_MODEL_SERVICE, false) as AuxiliaryModelShared | undefined
     return shared && typeof shared.snapshot === 'function' ? shared : undefined
