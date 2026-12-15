@@ -56,6 +56,7 @@ export const WELCOME_BACK_CARD_ID = '@klarkxy/dsh-session-manager.welcome-back'
 export const TURN_TAIL_SLOT = 'conversation.chat.turnTail'
 export const CONTINUE_GHOST_ID = '@klarkxy/dsh-session-manager.continue-ghost'
 export const CONTINUE_GHOST_SLOT = 'conversation.input.overlay'
+export const CONTINUE_PLACEHOLDER_SLOT = 'conversation.input.placeholder'
 
 export const DEFAULT_RECAP_MINUTES = 15
 export const DEFAULT_COMPACT_MINUTES = 60
