@@ -44,7 +44,7 @@ describe('client registration contract', () => {
   it('never logs a transport error body — only endpoint and error kind', async () => {
     const registrations: { spec: Record<string, unknown> }[] = []
     const warnings: unknown[][] = []
-    const secret = 'sk-9f4e1c2b-synthetic'
+    const secret = 'sk-xxxx-9f4e1c2b-synthetic'
     const ctx = {
       effect(run: () => unknown) { run() },
       slots: {

@@ -30,15 +30,15 @@ describe('SecretStore', () => {
   it('writes one record under this plugin scope and reads it back', async () => {
     const credentials = fakeCredentials()
     const store = new SecretStore(credentials, { now: () => 1_000 })
-    const stored = await store.write('db-prod', 'dummy-secret-value')
+    const stored = await store.write('db-prod', 'dummy-secret-value-xxxx')
     expect(stored.envKey).toBe('DSH_SECRET_DB_PROD')
     expect(stored.envKey).toMatch(ENV_KEY_RE)
     expect([...credentials.records.keys()]).toEqual(['secret-manager/db-prod'])
     const payload = credentials.records.get('secret-manager/db-prod')?.payload as { v: number; secret: string }
     expect(payload.v).toBe(1)
-    expect(payload.secret).toBe('dummy-secret-value')
-    expect((await store.prime('db-prod'))?.secret).toBe('dummy-secret-value')
-    expect(store.cached('db-prod')?.secret).toBe('dummy-secret-value')
+    expect(payload.secret).toBe('dummy-secret-value-xxxx')
+    expect((await store.prime('db-prod'))?.secret).toBe('dummy-secret-value-xxxx')
+    expect(store.cached('db-prod')?.secret).toBe('dummy-secret-value-xxxx')
   })
 
   it('replaces the value in place rather than adding a record', async () => {
@@ -52,17 +52,17 @@ describe('SecretStore', () => {
 
   it('treats a foreign or stale payload as absent instead of trusting it', async () => {
     const credentials = fakeCredentials()
-    credentials.records.set('secret-manager/db-prod', grant({ v: 2, envKey: 'DSH_SECRET_DB_PROD', secret: 'dummy-secret-value' }))
+    credentials.records.set('secret-manager/db-prod', grant({ v: 2, envKey: 'DSH_SECRET_DB_PROD', secret: 'dummy-secret-value-xxxx' }))
     const store = new SecretStore(credentials)
     expect(await store.prime('db-prod')).toBeUndefined()
 
-    credentials.records.set('secret-manager/db-prod', grant({ v: 1, envKey: 'DSH_SECRET_OTHER', secret: 'dummy-secret-value' }))
+    credentials.records.set('secret-manager/db-prod', grant({ v: 1, envKey: 'DSH_SECRET_OTHER', secret: 'dummy-secret-value-xxxx' }))
     expect(await store.prime('db-prod')).toBeUndefined()
 
     credentials.records.set('secret-manager/db-prod', grant({ v: 1, envKey: 'DSH_SECRET_DB_PROD', secret: '' }))
     expect(await store.prime('db-prod')).toBeUndefined()
 
-    credentials.records.set('secret-manager/db-prod', { kind: 'api-key', key: 'dummy-secret-value' })
+    credentials.records.set('secret-manager/db-prod', { kind: 'api-key', key: 'dummy-secret-value-xxxx' })
     expect(await store.prime('db-prod')).toBeUndefined()
   })
 
@@ -70,15 +70,15 @@ describe('SecretStore', () => {
     const credentials = fakeCredentials()
     credentials.records.set('someone-else/route', grant({}))
     const store = new SecretStore(credentials)
-    await store.write('db-prod', 'dummy-secret-value')
-    await store.write('aws', 'dummy-secret-value')
+    await store.write('db-prod', 'dummy-secret-value-xxxx')
+    await store.write('aws', 'dummy-secret-value-xxxx')
     expect(await store.slots()).toEqual(['aws', 'db-prod'])
   })
 
   it('removes a record and drops the cache entry', async () => {
     const credentials = fakeCredentials()
     const store = new SecretStore(credentials)
-    await store.write('db-prod', 'dummy-secret-value')
+    await store.write('db-prod', 'dummy-secret-value-xxxx')
     await store.remove('db-prod')
     expect(credentials.records.size).toBe(0)
     expect(store.cached('db-prod')).toBeUndefined()
@@ -88,14 +88,14 @@ describe('SecretStore', () => {
   it('refuses an empty value and an invalid slot', async () => {
     const store = new SecretStore(fakeCredentials())
     await expect(store.write('db-prod', '')).rejects.toThrow(TypeError)
-    await expect(store.write('Bad Slot', 'dummy-secret-value')).rejects.toThrow(TypeError)
+    await expect(store.write('Bad Slot', 'dummy-secret-value-xxxx')).rejects.toThrow(TypeError)
     expect(store.keyOf('db-prod').toString()).toBe('secret-manager/db-prod')
   })
 
   it('bumps the version on every value change', async () => {
     const store = new SecretStore(fakeCredentials())
     const initial = store.version('db-prod')
-    await store.write('db-prod', 'dummy-secret-value')
+    await store.write('db-prod', 'dummy-secret-value-xxxx')
     const afterWrite = store.version('db-prod')
     expect(afterWrite).toBeGreaterThan(initial)
     store.invalidate('db-prod')
@@ -106,7 +106,7 @@ describe('SecretStore', () => {
 
   it('invalidates one cached value', async () => {
     const store = new SecretStore(fakeCredentials())
-    await store.write('db-prod', 'dummy-secret-value')
+    await store.write('db-prod', 'dummy-secret-value-xxxx')
     store.invalidate('db-prod')
     expect(store.cached('db-prod')).toBeUndefined()
   })

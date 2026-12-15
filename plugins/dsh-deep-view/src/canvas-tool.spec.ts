@@ -146,7 +146,7 @@ describe('show_canvas static precheck and first-paint health probe', () => {
     const aws = 'AKIA' + 'IOSFODNN7EXAMPLE'
     const sk = 'sk-' + 'abcdefghijklmnopqrstuvwxyz123456'
     const ghp = 'ghp_' + '1234567890abcdefghijklmnopqrstuvwxyz'
-    const pem = '-----BEGIN RSA PRIVATE KEY-----'
+    const pem = '-----BEGIN RSA ' + 'PRIVATE KEY-----'
     const bearer = 'Bearer ' + 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload'
     const secretHits = scanCanvasSecrets([aws, sk, ghp, pem, bearer].join('\n'), 'demo.html')
     expect(secretHits).toHaveLength(5)

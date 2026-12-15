@@ -12,7 +12,7 @@ import {
   sanitizeValue,
 } from './redact.ts'
 
-const SECRET = 'dummy-secret-value'
+const SECRET = 'dummy-secret-value-xxxx'
 
 const text = (value: string): ContentBlock => ({ type: 'text', text: value })
 

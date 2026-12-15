@@ -176,10 +176,10 @@ test('buildIsolatedEnv drops homes, shared config, and secret-shaped variables',
     XDG_CONFIG_HOME: '/home/maintainer/.config',
     NPM_CONFIG_USERCONFIG: '/home/maintainer/.npmrc',
     DEEPSEEK_API_KEY: 'sk-real',
-    AZURE_OPENAI_API_KEY: 'azure-secret',
+    AZURE_OPENAI_API_KEY: 'azure-secret-xxxx',
     AWS_SECRET_ACCESS_KEY: 'aws-secret',
-    NPM_TOKEN: 'npm-secret',
-    GITHUB_TOKEN: 'gh-secret',
+    NPM_TOKEN: 'npm-secret-xxxx',
+    GITHUB_TOKEN: 'gh-secret-xxxx',
     SESSION_COOKIE: 'cookie-secret',
     DSH_HOME: '/home/maintainer/.dsh',
     dsh_agents_home: '/home/maintainer/.agents',
@@ -192,7 +192,7 @@ test('buildIsolatedEnv drops homes, shared config, and secret-shaped variables',
   assert.equal(isInsideDir(temp, env.DSH_AGENTS_HOME), true)
   assert.equal(env.DSH_TELEMETRY_DISABLED, '1')
   assert.equal(env.DSH_TELEMETRY_MODE, 'DISABLED')
-  assert.equal(env.AZURE_OPENAI_API_KEY, 'azure-secret')
+  assert.equal(env.AZURE_OPENAI_API_KEY, 'azure-secret-xxxx')
   assert.equal(env.HARMLESS, 'ok')
   assert.equal(env.PATH, '/usr/bin')
   for (const key of [
@@ -213,8 +213,8 @@ test('buildIsolatedEnv drops homes, shared config, and secret-shaped variables',
   const serialized = JSON.stringify(env)
   assert.equal(serialized.includes('sk-real'), false)
   assert.equal(serialized.includes('aws-secret'), false)
-  assert.equal(serialized.includes('npm-secret'), false)
-  assert.equal(serialized.includes('gh-secret'), false)
+  assert.equal(serialized.includes('npm-secret-xxxx'), false)
+  assert.equal(serialized.includes('gh-secret-xxxx'), false)
   assert.equal(serialized.includes('cookie-secret'), false)
   assert.equal(serialized.includes('/home/maintainer'), false)
   assert.throws(() => buildIsolatedEnv(temp, ['DSH_HOME'], source), /isolated homes/)

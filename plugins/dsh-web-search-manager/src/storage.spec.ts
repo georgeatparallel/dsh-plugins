@@ -4,7 +4,7 @@ import { settingsSchema, storedSettingsSchema, updateSchema } from './storage.ts
 describe('secret-free settings contract', () => {
   it('accepts defaults and rejects unexpected secret fields', () => {
     expect(settingsSchema.safeParse(defaultSettings()).success).toBe(true)
-    expect(settingsSchema.safeParse({ ...defaultSettings(), apiKey: 'must-not-persist' }).success).toBe(false)
+    expect(settingsSchema.safeParse({ ...defaultSettings(), apiKey: 'must-not-persist-xxxx' }).success).toBe(false)
   })
   it('rejects invalid bounds and revisions', () => {
     const { revision: _revision, ...settings } = defaultSettings()

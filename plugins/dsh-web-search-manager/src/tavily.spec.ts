@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { TavilySearchProvider } from './tavily.ts'
 function adapter(payload: unknown) {
   const transport = vi.fn(async () => Response.json(payload))
-  return { transport, provider: new TavilySearchProvider({ apiKey: 'fixture-secret', fetch: transport }) }
+  return { transport, provider: new TavilySearchProvider({ apiKey: 'fixture-secret-xxxx', fetch: transport }) }
 }
 describe('Tavily direct API adapter', () => {
   it('normalizes results and never requests auto-depth, an answer, images or raw content', async () => {
@@ -13,7 +13,7 @@ describe('Tavily direct API adapter', () => {
     const [url, options] = transport.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://api.tavily.com/search')
     expect(options.redirect).toBe('error')
-    expect(options.headers).toMatchObject({ authorization: 'Bearer fixture-secret' })
+    expect(options.headers).toMatchObject({ authorization: 'Bearer fixture-secret-xxxx' })
     expect(JSON.parse(String(options.body))).toMatchObject({ query: 'test', max_results: 3, search_depth: 'basic', auto_parameters: false, include_answer: false, include_raw_content: false, include_images: false })
   })
   it('drops unsafe or credential-bearing links and preserves optional fields honestly', async () => {
@@ -42,7 +42,7 @@ describe('Tavily direct API adapter', () => {
   it.each(['http://api.tavily.com', 'https://user:secret@api.tavily.com',
     'https://api.tavily.com?query=1', 'https://api.tavily.com#fragment'])('rejects unsafe endpoint %s before sending', async baseURL => {
     const transport = vi.fn()
-    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret', baseURL, fetch: transport })
+    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret-xxxx', baseURL, fetch: transport })
     expect(provider.available()).toBe(false)
     await expect(provider.search({ query: 'test' })).rejects.toMatchObject({ code: 'WEB_CREDENTIAL_MISSING' })
     expect(transport).not.toHaveBeenCalled()
@@ -55,22 +55,22 @@ describe('Tavily direct API adapter', () => {
     }))
     const transport = vi.fn().mockResolvedValueOnce(new Response(valid + ' '.repeat(2_000_000 - valid.length)))
       .mockResolvedValueOnce(oversized)
-    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret', fetch: transport })
+    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret-xxxx', fetch: transport })
     expect(await provider.search({ query: 'test' })).toEqual({ sources: [], truncated: false })
     await expect(provider.search({ query: 'test' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
     expect(cancel).toHaveBeenCalledOnce()
     expect(oversized.body?.locked).toBe(false)
   })
   it.each([401, 429, 500])('does not retry or leak an HTTP %s response body', async status => {
-    const transport = vi.fn(async () => new Response('fixture-secret echo', { status }))
-    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret', fetch: transport })
+    const transport = vi.fn(async () => new Response('fixture-secret-xxxx echo', { status }))
+    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret-xxxx', fetch: transport })
     const error = await provider.search({ query: 'test' }).catch(error => error)
-    expect(error.code).toBe('WEB_PROVIDER_ERROR'); expect(error.message).not.toContain('fixture-secret')
+    expect(error.code).toBe('WEB_PROVIDER_ERROR'); expect(error.message).not.toContain('fixture-secret-xxxx')
     expect(transport).toHaveBeenCalledOnce()
   })
   it('rejects malformed and oversized responses', async () => {
     const transport = vi.fn().mockResolvedValueOnce(new Response('{ invalid')).mockResolvedValueOnce(new Response('x'.repeat(2_000_001)))
-    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret', fetch: transport })
+    const provider = new TavilySearchProvider({ apiKey: 'fixture-secret-xxxx', fetch: transport })
     await expect(provider.search({ query: 'test' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
     await expect(provider.search({ query: 'test' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
   })

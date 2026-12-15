@@ -130,7 +130,7 @@ test('real json backend: writes durably reopen with input/settings/rationale; st
   await store3.finish(sid, { outcome: 'rejected', rationale: 'denied password=hunter2', authorization: 'turn' });
   // A long unquoted secret and a credential-shaped environment variable.
   const longSecret = 'L'.repeat(600);
-  const envSecret = 'ENVVALUEPLAINTEXT';
+  const envSecret = 'ENVVALUE-XXXX-PLAINTEXT';
   const gid = await store3.begin({ ...rec(), callId: 'call-env',
     input: `export AWS_SECRET_ACCESS_KEY=${envSecret} GITHUB_TOKEN=${envSecret}`,
     action: JSON.stringify({ tool: 'pwsh', arguments: { command: `token=${longSecret}` } }) });
