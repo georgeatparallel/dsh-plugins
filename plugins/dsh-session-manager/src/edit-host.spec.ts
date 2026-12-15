@@ -74,6 +74,31 @@ describe('edit content preparation', () => {
     expect(face.uploadFile).not.toHaveBeenCalled()
   })
 
+  it('resolves the source image endpoint only when invoked', async () => {
+    const attachment = vi.fn(async () => ({}))
+    const get = vi.fn(() => ({ attachment }))
+    const bound = bindEditHost({ get })
+    expect(get).not.toHaveBeenCalled()
+    await bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })
+    expect(get).toHaveBeenCalledExactlyOnceWith('remote.session')
+    expect(attachment).toHaveBeenCalledWith({ sessionId: 'source', attachmentId: 'image-a' })
+  })
+
+  it('leaves the image endpoint unavailable when absent at access time', () => {
+    const bound = bindEditHost({ get: () => undefined })
+    expect(bound.attachment).toBeUndefined()
+  })
+
+  it('picks up the source image endpoint when it appears after binding', async () => {
+    const attachment = vi.fn(async () => ({}))
+    let remote: { attachment?: typeof attachment } | undefined
+    const bound = bindEditHost({ get: () => remote })
+    expect(bound.attachment).toBeUndefined()
+    remote = { attachment }
+    await bound.attachment!({ sessionId: 'source', attachmentId: 'image-a' })
+    expect(attachment).toHaveBeenCalledWith({ sessionId: 'source', attachmentId: 'image-a' })
+  })
+
   it('binds the source image endpoint and rejects unsupported preview blocks', async () => {
     const attachment = vi.fn(async () => ({}))
     const bound = bindEditHost({ remote: { session: { attachment } } })

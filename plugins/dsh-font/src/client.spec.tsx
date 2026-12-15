@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots'
+import { SlotCore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   CODE_FONT_PRESETS, CONVERSATION_STORAGE_KEY, STORAGE_KEY, TEXT_DEFAULT_FONT_VARIABLE,
   UI_FONT_PRESETS, UI_FONT_VARIABLE, createConversationFontStore, cssVar,

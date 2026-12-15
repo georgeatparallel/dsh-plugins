@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { cordisRoot } from './cordis-root.ts'
 import { createElement, useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { SESSION_SETTINGS_ITEM_SLOT, SESSION_SETTINGS_SECTION_ID, SETTINGS_SECTION_ICON_SLOT } from './contracts.ts'
 import type { PluginLogger } from './log-shared.ts'
@@ -318,7 +319,7 @@ function acquireSessionSettingsPage(root: SessionSettingsRoot): SessionSettingsP
  * long as any contributor lives. There is no fallback seat — when every
  * contributor is gone the section disappears with the page. Returns a disposer.
  * Shared root-owned infrastructure (the auxiliary-model card) calls this on
- * `ctx.root` so its row, icon and page share are owned by the root lifetime
+ * the Cordis root context so its row, icon and page share are owned by the root lifetime
  * and released by the returned disposer, not by any plugin fiber.
  */
 export function registerSessionSettingsItem(
@@ -327,7 +328,7 @@ export function registerSessionSettingsItem(
   component: (props: never) => ReactNode,
 ): () => void {
   const slots = (ctx as unknown as { slots: SessionSettingsSlots }).slots
-  const root = ctx.root as unknown as SessionSettingsRoot
+  const root = cordisRoot<SessionSettingsRoot>(ctx)
   const page = acquireSessionSettingsPage(root)
   let stopItem: (() => void) | undefined
   let stopIcon: (() => void) | undefined

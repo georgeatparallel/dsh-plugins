@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { describe, expect, it, vi } from 'vitest'
 import { looksLikeZhihuPublisherGrant, parseZhihuPublisherGrant, ZHIHU_APP_KEY_REF, ZHIHU_APP_SECRET_REF, ZhihuSyncCredentials } from './client-sync-credentials.tsx'
 
@@ -42,7 +42,7 @@ async function mount(credentials: Credentials) {
     await act(async () => button!.click())
   }
   const type = async (label: string, value: string) => {
-    await act(async () => Simulate.change(input(label), { target: { value } }))
+    await act(async () => changeValue(input(label), { target: { value } }))
   }
   return {
     container, set, unset,
@@ -89,7 +89,7 @@ describe('publisher credentials', () => {
       const labels = [...container.querySelectorAll('.dsh-ui-label')].map(node => node.textContent)
       expect(labels).toEqual(['App Secret', 'App Key'])
       const input = container.querySelector<HTMLInputElement>('input[aria-label="App Secret"]')
-      await act(async () => Simulate.change(input!, { target: { value: '说明 ZHIHU_OPENAPI_APP_KEY:"klarkxy"; ZHIHU_OPENAPI_APP_SECRET:"quoted-secret"' } }))
+      await act(async () => changeValue(input!, { target: { value: '说明 ZHIHU_OPENAPI_APP_KEY:"klarkxy"; ZHIHU_OPENAPI_APP_SECRET:"quoted-secret"' } }))
       expect(container.querySelector<HTMLInputElement>('input[aria-label="App Key"]')!.value).toBe('klarkxy')
       expect(input!.value).toBe('quoted-secret')
       // 写两项的按钮单独标出来。
@@ -101,7 +101,7 @@ describe('publisher credentials', () => {
         [{ ref: ZHIHU_APP_SECRET_REF, value: 'quoted-secret' }],
       ])
       // 单个「保存」只写自己那一项。
-      await act(async () => Simulate.change(input!, { target: { value: 'another-secret' } }))
+      await act(async () => changeValue(input!, { target: { value: 'another-secret' } }))
       const field = input!.closest('.dsh-ui-field')!
       await act(async () => [...field.querySelectorAll('button')].find(node => node.textContent === '保存')!.click())
       expect(set.mock.calls.slice(2)).toEqual([
@@ -138,7 +138,7 @@ describe('publisher credentials', () => {
       expect(input).not.toBeNull()
       expect(input!.type).toBe('text')
       expect(container.querySelector<HTMLInputElement>('input[aria-label="App Secret"]')!.type).toBe('password')
-      await act(async () => Simulate.change(input!, { target: { value: 'my-token' } }))
+      await act(async () => changeValue(input!, { target: { value: 'my-token' } }))
       const field = input!.closest('.dsh-ui-field')!
       await act(async () => [...field.querySelectorAll('button')].find(node => node.textContent === '保存')!.click())
       expect(set).toHaveBeenCalledWith({ ref: ZHIHU_APP_KEY_REF, value: 'my-token' })

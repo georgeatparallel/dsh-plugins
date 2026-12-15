@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { describe, expect, it, vi } from 'vitest'
 import { ZhihuLocaleContext } from './client-locale.ts'
 import { ZhihuOpenPlatformSection } from './client-open-platform.tsx'
@@ -27,7 +27,7 @@ describe('open platform response inspector', () => {
       expect(call).not.toHaveBeenCalled()
       const input = container.querySelector<HTMLInputElement>('input[aria-label="Zhihu question link"]')!
       await act(async () => {
-        Simulate.change(input, { target: { value: 'https://www.zhihu.com/question/123' } } as never)
+        changeValue(input, { target: { value: 'https://www.zhihu.com/question/123' } } as never)
       })
       await act(async () => button('Run request').click())
       const inspector = container.querySelector('[role="tree"][aria-label="Response data"]')

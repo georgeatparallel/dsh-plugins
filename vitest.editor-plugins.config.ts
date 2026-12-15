@@ -17,12 +17,15 @@ export default defineConfig({
       // so specs that reach a plugin's client half are pointed at a double that
       // renders the same elements, props and accessible names. See the module.
       "@deepseek-ai/dsh-client-ui-primitives": root + "scripts/editor-plugins/ui-primitives-stub.tsx",
+      "@deepseek-ai/dsh-client-ui-slots/client": root + "node_modules/@deepseek-ai/dsh-client-ui-slots/src/client/index.ts",
+      "@dsh-test/react-events": root + "scripts/editor-plugins/react-events.ts",
       "@klarkxy/dsh-model-route/model-picker": root + "plugins/dsh-model-route/src/model-picker.ts",
       "@klarkxy/dsh-model-route/ui": root + "plugins/dsh-model-route/src/ui.tsx",
       "@klarkxy/dsh-model-route/zod": root + "plugins/dsh-model-route/src/zod.ts",
       "@klarkxy/dsh-model-route/schemastery": root + "plugins/dsh-model-route/src/schemastery.ts",
       "@klarkxy/dsh-model-route": root + "plugins/dsh-model-route/src/index.ts",
       "@klarkxy/dsh-plugin-kit/contracts": root + "plugins/dsh-plugin-kit/src/contracts.ts",
+      "@klarkxy/dsh-plugin-kit/cordis-root": root + "plugins/dsh-plugin-kit/src/cordis-root.ts",
       "@klarkxy/dsh-plugin-kit/cli-process": root + "plugins/dsh-plugin-kit/src/cli-process.ts",
       "@klarkxy/dsh-plugin-kit/cli-media": root + "plugins/dsh-plugin-kit/src/cli-media.ts",
       "@klarkxy/dsh-plugin-kit/log-shared": root + "plugins/dsh-plugin-kit/src/log-shared.ts",
@@ -45,5 +48,5 @@ export default defineConfig({
       "@klarkxy/dsh-current-title/contracts": root + "plugins/dsh-current-title/src/contracts.ts",
       "@klarkxy/dsh-current-title": root + "plugins/dsh-current-title/src/index.ts",
   } },
-  test: { watch: false, maxWorkers: 2, include: ['plugins/*/src/**/*.spec.{ts,tsx}', 'plugins/*/test/**/*.spec.{ts,tsx}', 'scripts/editor-plugins/*.spec.mjs'] },
+  test: { watch: false, maxWorkers: 2, setupFiles: ['./scripts/editor-plugins/react-jsdom-setup.ts'], include: ['plugins/*/src/**/*.spec.{ts,tsx}', 'plugins/*/test/**/*.spec.{ts,tsx}', 'scripts/editor-plugins/*.spec.mjs'] },
 })

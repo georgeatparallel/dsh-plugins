@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { blur as blurElement, change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
@@ -28,7 +28,7 @@ describe('Title settings invalidation', () => {
       expect(modelLabel(dom)).toBe('p / saved')
       expect(dom.window.document.body.textContent).toContain('Catalog offline')
       const textarea = dom.window.document.querySelector('textarea')!
-      await act(async () => Simulate.change(textarea, { target: { value: 'Keep draft' } } as never))
+      await act(async () => changeValue(textarea, { target: { value: 'Keep draft' } } as never))
       modelCatalog.mockResolvedValue({ groups: [{ id: 'p', models: [{ id: 'saved', name: 'Available' }] }], failures: [{ id: 'other', name: 'Other', message: 'Provider offline' }] })
       await act(async () => [...dom.window.document.querySelectorAll('button')].find(button => button.textContent === 'Retry')!.click())
       expect(modelLabel(dom)).toBe('p / Available')
@@ -52,10 +52,10 @@ describe('Title settings invalidation', () => {
       await render(call); current = status(2, 'new'); await notify()
       expect(modelLabel(dom)).toBe('p / new')
       const textarea = dom.window.document.querySelector('textarea')!
-      await act(async () => Simulate.change(textarea, { target: { value: 'My draft' } } as never))
+      await act(async () => changeValue(textarea, { target: { value: 'My draft' } } as never))
       current = status(3, 'other'); await notify()
       expect(textarea.value).toBe('My draft'); expect(dom.window.document.body.textContent).toContain('Prompt draft preserved')
-      await act(async () => Simulate.blur(textarea))
+      await act(async () => blurElement(textarea))
       expect(call.mock.calls).toHaveLength(2)
       await act(async () => [...dom.window.document.querySelectorAll('button')].find(button => button.textContent === 'Reload (discard draft)')!.click())
       expect(textarea.value).toBe('Saved prompt'); expect(modelLabel(dom)).toBe('p / other')
@@ -79,8 +79,8 @@ describe('Title settings invalidation', () => {
     const call = vi.fn(async (_channel, endpoint) => endpoint === 'settings' ? save.promise : ok(current))
     await mount(async (dom, render, notify, fail) => {
       await render(call); const textarea = dom.window.document.querySelector('textarea')!
-      await act(async () => Simulate.change(textarea, { target: { value: 'Edit' } } as never))
-      await act(async () => Simulate.blur(textarea))
+      await act(async () => changeValue(textarea, { target: { value: 'Edit' } } as never))
+      await act(async () => blurElement(textarea))
       expect(call.mock.calls[1]![1]).toBe('settings')
       current = status(3, 'latest'); await notify(); await notify()
       expect(call.mock.calls.filter(args => args[1] === 'status')).toHaveLength(1)

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import Query from '@deepseek-ai/dsh-session-query'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readSession } from './query.ts'
@@ -8,13 +8,14 @@ import { resolveConfig } from './contracts.ts'
 import { createCursorKey } from './cursor.ts'
 import { projectTurns, pageTurns, pageTurnSummaries } from './turns.ts'
 import { extractHandoff, nativeHandoffSummarizer } from './handoff.ts'
+import { liveTestSession, mountTestSessionStack } from './session-test.ts'
 
 const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
 async function fixture(pageChars = 4_000) {
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Sessions); await ctx.plugin(Query)
-  const session = ctx.sessions.create(SessionId('reading'), { meta: { cwd: resolve('fixture') } })
+  await mountTestSessionStack(ctx); await ctx.plugin(Query)
+  const session = await liveTestSession(ctx, SessionId('reading'), { cwd: resolve('fixture') })
   const config = resolveConfig({ pageChars }), key = createCursorKey()
   const read = (request: Record<string, unknown> = {}) => readSession(ctx.sessionQuery as never, { sessionId: session.id, ...request }, {}, config, key)
   return { ctx, session, read, config, key }

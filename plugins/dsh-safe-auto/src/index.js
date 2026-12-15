@@ -1,4 +1,5 @@
 import { isSubagentSession, AUXILIARY_MODEL_SERVICE } from '@klarkxy/dsh-plugin-kit/contracts';
+import { cordisRoot } from '@klarkxy/dsh-plugin-kit/cordis-root';
 import { retainAuxiliaryModel } from '@klarkxy/dsh-plugin-kit/auxiliary-model';
 import { createPluginLogger } from '@klarkxy/dsh-plugin-kit/logger';
 import { parseConfig } from './config.js';
@@ -168,7 +169,7 @@ export function apply(ctx, raw = {}) {
   });
   /** True when this runtime can host the shared auxiliary store at all. */
   const sharesAuxiliaryStore = () => {
-    const root = ctx.root;
+    const root = cordisRoot(ctx);
     if (!root || typeof root.get !== 'function') return false;
     return Boolean(root.get('webServer', false) && root.get('connection', false) && root.get('storageDomain', false));
   };
@@ -190,7 +191,7 @@ export function apply(ctx, raw = {}) {
    */
   const readAuxiliaryRoute = async signal => {
     if (auxiliary.failure) throw new Error('AUXILIARY_MODEL_UNAVAILABLE');
-    const shared = () => ctx.root?.get?.(AUXILIARY_MODEL_SERVICE, false);
+    const shared = () => cordisRoot(ctx)?.get?.(AUXILIARY_MODEL_SERVICE, false);
     const store = shared();
     if (store && typeof store.snapshot === 'function') {
       await settle(signal, store.ready);

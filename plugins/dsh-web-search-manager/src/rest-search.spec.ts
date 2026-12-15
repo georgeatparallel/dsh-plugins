@@ -1,7 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BochaSearchProvider, BraveSearchProvider, FirecrawlSearchProvider, SerperSearchProvider } from './rest-search.ts'
+import { BochaSearchProvider, BraveSearchProvider, ExaSearchProvider, FirecrawlSearchProvider, SerperSearchProvider } from './rest-search.ts'
 
 describe('REST search adapters', () => {
+  it('Exa POSTs highlight retrieval and drops snippet-less results', async () => {
+    const transport = vi.fn(async () => Response.json({
+      results: [
+        { title: 'E', url: 'https://example.com/e', highlights: ['exa excerpt'], publishedDate: '2024-07-30T00:00:00Z' },
+        { title: 'Empty', url: 'https://example.com/empty', highlights: [''] },
+      ],
+    }))
+    const result = await new ExaSearchProvider({ apiKey: 'exa-secret', fetch: transport }).search({ query: 'ok', maxResults: 2 })
+    expect(result.sources).toEqual([{ title: 'E', url: 'https://example.com/e', snippet: 'exa excerpt', publishedAt: '2024-07-30T00:00:00.000Z' }])
+    const [url, options] = transport.mock.calls[0] as unknown as [URL, RequestInit]
+    expect(String(url)).toBe('https://api.exa.ai/search')
+    expect(options.headers).toMatchObject({ authorization: 'Bearer exa-secret' })
+    expect(JSON.parse(String(options.body))).toEqual({ query: 'ok', type: 'auto', numResults: 2, contents: { highlights: true } })
+  })
+
   it('Brave GETs /web/search with the subscription header', async () => {
     const transport = vi.fn(async () => Response.json({
       web: { results: [{ title: 'A', url: 'https://example.com/a', description: 'alpha' }] },

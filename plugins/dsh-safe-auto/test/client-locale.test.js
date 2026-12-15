@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { Simulate } from 'react-dom/test-utils';
+import { change } from './react-events.mjs';
 import { JSDOM } from 'jsdom';
 
 const source = await readFile(new URL('../src/client.jsx', import.meta.url), 'utf8');
@@ -24,6 +23,7 @@ async function mount(run) {
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true })) {
     previous.set(key, globalThis[key]); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
+  const { createRoot } = await import('react-dom/client');
   const root = createRoot(dom.window.document.getElementById('root'));
   try { await run(dom, root, locale, async next => { await act(async () => { active = next; for (const listener of [...listeners]) listener(); }); }); }
   finally { await act(async () => root.unmount()); dom.window.close(); for (const [key, value] of previous) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); }
@@ -41,7 +41,7 @@ test('Safe Auto keeps a reviewer draft and translates an existing save failure o
     };
     await act(async () => root.render(React.createElement(SettingsPanel, { api, locale })));
     const textarea = dom.window.document.querySelector('textarea');
-    await act(async () => Simulate.change(textarea, { target: { value: '用户自己的 draft' } }));
+    await act(async () => change(textarea, { target: { value: '用户自己的 draft' } }));
     await act(async () => button(dom, 'Save').click());
     assert.match(dom.window.document.querySelector('[role="alert"]').textContent, /Draft retained/);
     await switchLocale('zh');
