@@ -1,5 +1,5 @@
 import { act } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
@@ -36,7 +36,7 @@ describe('network search live locale', () => {
       expect(body()).not.toContain('中文网页搜索 API')
       await act(async () => button('Settings').click())
       const input = dom.window.document.querySelector<HTMLInputElement>('input[min="1"][max="20"]')!
-      await act(async () => Simulate.change(input, { target: { value: '0' } } as never))
+      await act(async () => changeValue(input, { target: { value: '0' } } as never))
       await act(async () => button('Save').click())
       expect(body()).toContain('Max results/query must be a whole number from 1 to 20.')
       await switchLocale('zh')

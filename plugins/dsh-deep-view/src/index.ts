@@ -1078,11 +1078,6 @@ export async function apply(ctx: Context, config?: DeepViewConfig): Promise<void
   // with one required runtime context (carrying the full protocol across all
   // presets, including complete custom prompts or suppressed optional contexts).
   ctx.effect(() => {
-    if (host.tools.get('show_view')) {
-      logger.warn('tool.already-registered', 'show_view is already registered by another plugin; skipping registration.')
-      host.logger?.warn('deep-view: show_view is already registered by another plugin; this bundle stays disabled for its own tool')
-      return () => {}
-    }
     let disposeTool: () => void
     let disposeAskTool: (() => void) | undefined
     try {
@@ -1093,13 +1088,11 @@ export async function apply(ctx: Context, config?: DeepViewConfig): Promise<void
       host.logger?.warn('deep-view: show_view registration skipped: %s', error instanceof Error ? error.message : String(error))
       return () => {}
     }
-    if (!host.tools.get('ask_view')) {
-      try {
-        disposeAskTool = host.tools.register(createAskViewTool(host, pending, waiters, randomUUID, logger, latest))
-      } catch (error) {
-        logger.warn('tool.register-failed', 'ask_view tool registration failed.', error)
-        host.logger?.warn('deep-view: ask_view registration skipped: %s', error instanceof Error ? error.message : String(error))
-      }
+    try {
+      disposeAskTool = host.tools.register(createAskViewTool(host, pending, waiters, randomUUID, logger, latest))
+    } catch (error) {
+      logger.warn('tool.register-failed', 'ask_view tool registration failed.', error)
+      host.logger?.warn('deep-view: ask_view registration skipped: %s', error instanceof Error ? error.message : String(error))
     }
     let disposeSection: (() => void) | undefined
     let disposeContext: () => void
@@ -1149,11 +1142,6 @@ export async function apply(ctx: Context, config?: DeepViewConfig): Promise<void
     }, 'deep-view.restrict-native-ask')
   }
   ctx.effect(() => {
-    if (host.tools.get('show_canvas')) {
-      logger.warn('tool.already-registered', 'show_canvas is already registered by another plugin; skipping registration.')
-      host.logger?.warn('deep-view: show_canvas is already registered by another plugin; this bundle stays disabled for the canvas tool')
-      return () => {}
-    }
     try {
       const disposeCanvas = host.tools.register(createShowCanvasTool(host, canvasServices, logger, canvasProbes))
       return () => {

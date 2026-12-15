@@ -55,6 +55,28 @@ function createRestSearch(spec: RestSpec): new (options: RestSearchOptions) => W
   }
 }
 
+// https://docs.exa.ai/reference/search
+// Highlights are the only portable snippet field; entries without one are dropped.
+export const ExaSearchProvider = createRestSearch({
+  id: 'exa', fallback: 'https://api.exa.ai', path: '/search', method: 'POST',
+  headers: apiKey => ({ authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }),
+  body: ({ query, count }) => ({ query, type: 'auto', numResults: count, contents: { highlights: true } }),
+  parse(payload) {
+    const results = record(payload)?.results
+    if (!Array.isArray(results)) throw new Error('Exa returned no results array.')
+    return results.flatMap(raw => {
+      const row = record(raw)
+      const highlights = Array.isArray(row?.highlights) ? row.highlights : []
+      const snippet = highlights.find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      if (!row || snippet === undefined) return []
+      const source = sourceFrom({ ...row, snippet }, 'url', 'title', 'snippet')
+      if (!source) return []
+      const published = publishedAt(row.publishedDate)
+      return [{ ...source, ...(published ? { publishedAt: published } : {}) }]
+    })
+  },
+})
+
 export const BraveSearchProvider = createRestSearch({
   id: 'brave', fallback: 'https://api.search.brave.com', path: '/res/v1/web/search', method: 'GET',
   headers: apiKey => ({ 'x-subscription-token': apiKey }),

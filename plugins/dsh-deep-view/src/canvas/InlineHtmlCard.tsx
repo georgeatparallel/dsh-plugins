@@ -65,7 +65,7 @@ export function InlineHtmlCard(props: InlineHtmlCardProps): ReactNode {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const readyCountRef = useRef(0)
   const expectedPingRef = useRef<string | undefined>(undefined)
-  const restoreTimerRef = useRef<ReturnType<typeof setTimeout>>()
+  const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const streamResourceRef = useRef<Set<string>>(new Set())
   const streamingRef = useRef(streaming)
   streamingRef.current = streaming

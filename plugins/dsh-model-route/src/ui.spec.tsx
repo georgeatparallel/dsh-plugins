@@ -13,20 +13,32 @@ const CATALOG = {
 const choices = parseModelMenuChoices(CATALOG)
 const anchor = createElement('button', { type: 'button', className: 'dsh-model-menu-trigger' }, 'DeepSeek / Chat')
 
+/* The shared test setup gives React a baseline document before react-dom loads;
+ * these assertions intentionally cover the document-less server render. */
+function withoutDocument<T>(render: () => T): T {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: undefined })
+  try {
+    return render()
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'document', descriptor)
+  }
+}
+
 describe('ModelMenu', () => {
   it('renders only the anchor in a document-less SSR context, open or closed', () => {
-    const closed = renderToStaticMarkup(createElement(ModelMenu, { open: false, onOpenChange: () => {}, anchor, choices, onPick: () => {} }))
+    const closed = withoutDocument(() => renderToStaticMarkup(createElement(ModelMenu, { open: false, onOpenChange: () => {}, anchor, choices, onPick: () => {} })))
     expect(closed).toContain('dsh-model-menu-root')
     expect(closed).toContain('DeepSeek / Chat')
     expect(closed).not.toContain('dsh-model-menu-menu')
     // The menu is a body portal, so without a document nothing else mounts —
     // an SSR render must not throw even when the consumer believes it is open.
-    const open = renderToStaticMarkup(createElement(ModelMenu, {
+    const open = withoutDocument(() => renderToStaticMarkup(createElement(ModelMenu, {
       open: true, onOpenChange: () => {}, anchor, choices, onPick: () => {},
       selected: { provider: 'deepseek', model: 'deepseek-chat' },
       efforts: [{ id: 'high', name: '高' }], selectedEffort: 'high', onPickEffort: () => {},
       leading: [{ id: 'follow', label: 'Follow', selected: false }], onPickLeading: () => {},
-    }))
+    })))
     expect(open).toContain('dsh-model-menu-root')
     expect(open).not.toContain('dsh-model-menu-menu')
   })
@@ -46,18 +58,18 @@ describe('ModelMenu', () => {
   })
 
   it('accepts the enhanced-mode props without changing the document-less render', () => {
-    const closed = renderToStaticMarkup(createElement(ModelMenu, {
+    const closed = withoutDocument(() => renderToStaticMarkup(createElement(ModelMenu, {
       open: false, onOpenChange: () => {}, anchor, choices, onPick: () => {},
       initialPane: 'model', alwaysShowSearch: true, reasoningSlider: true,
-    }))
+    })))
     expect(closed).toContain('dsh-model-menu-root')
     expect(closed).not.toContain('dsh-model-menu-menu')
     // Open is still a body portal: no menu markup in SSR, no throw.
-    const open = renderToStaticMarkup(createElement(ModelMenu, {
+    const open = withoutDocument(() => renderToStaticMarkup(createElement(ModelMenu, {
       open: true, onOpenChange: () => {}, anchor, choices, onPick: () => {},
       initialPane: 'model', alwaysShowSearch: true, reasoningSlider: true,
       efforts: [{ id: 'high', name: '高' }], selectedEffort: 'high', onPickEffort: () => {},
-    }))
+    })))
     expect(open).not.toContain('dsh-model-menu-menu')
   })
 })

@@ -28,7 +28,7 @@ describe('portable Zhihu button adapter', () => {
     const ref = createRef<HTMLButtonElement>()
     const button = render({ onClick, disabled: true, role: 'tab', tabIndex: -1,
       'aria-selected': true, 'aria-controls': 'zhihu-results', 'data-testid': 'zhihu-search' }, ref)
-    expect((button as unknown as { ref: unknown }).ref).toBe(ref)
+    expect(button.props.ref).toBe(ref)
     expect(button.props).toMatchObject({ onClick, disabled: true, role: 'tab', tabIndex: -1,
       'aria-selected': true, 'aria-controls': 'zhihu-results', 'data-testid': 'zhihu-search' })
     expect(onClick).not.toHaveBeenCalled()

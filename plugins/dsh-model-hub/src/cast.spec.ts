@@ -542,4 +542,24 @@ describe('apply wiring', () => {
     current = { enabled: false, allowedModels: [{ provider: 'a', model: 'one' }] }
     expect(options.text()).toBe('')
   })
+
+  it('reads the 0.3 allowedRoutes service shape in the cast section', () => {
+    const profileDir = tempProfile()
+    const target = host({ enabled: false, allowedModels: [] })
+    const ctx = new Context()
+    contexts.push(ctx)
+    const section = vi.fn(() => () => {})
+    ctx.provide('settings', { describe: () => target.describe(), mutate: target.mutate } as never)
+    ctx.provide('webServer', { register: () => () => {} } as never)
+    ctx.provide('connection', {} as never)
+    ctx.provide('profileContext', { dir: profileDir } as never)
+    ctx.provide('systemPrompt', { section, getSectionOrder: () => 2800 } as never)
+    let current: { provider: string; model: string }[] | undefined = [{ provider: 'a', model: 'one' }]
+    ctx.provide('subagentModelSelection', { allowedRoutes: () => current } as never)
+    apply(ctx)
+    const options = section.mock.calls[0]![0] as { text: () => string }
+    expect(options.text()).toContain('Subagent model selection:')
+    current = undefined
+    expect(options.text()).toBe('')
+  })
 })

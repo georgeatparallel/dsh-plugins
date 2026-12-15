@@ -184,8 +184,19 @@ describe('pi-ai adapter bridge isolation', () => {
     ])
     const resolveCalls: string[] = []
     let capturedLlm: { registerAdapter(routes: string[], adapter: unknown): { (): void; replace(next: string[]): void } } | undefined
+    const active = new Map<string, string>()
+    const piAiProviders = {
+      register(id: string, profile: { displayName?: string }) {
+        active.set(id, profile.displayName ?? id)
+        registered.push([id])
+        return Object.assign(() => { active.delete(id); registered.push([]) }, {
+          replace(next: { displayName?: string }) { active.set(id, next.displayName ?? id) },
+        })
+      },
+    }
     const scopeCtx = {
       get: (key: string) => {
+        if (key === 'piAiProviders') return piAiProviders
         if (key === 'credentials') {
           return {
             resolve: async (ref: string) => {
@@ -199,14 +210,8 @@ describe('pi-ai adapter bridge isolation', () => {
       },
     }
     const hostLlm = {
-      listProviders: () => [{ id: 'openai', name: 'OpenAI' }, ...((registered.at(-1) ?? []).map(id => ({ id, name: id })))],
-      registerAdapter: (routes: string[]) => {
-        registered.push([...routes])
-        const handle = Object.assign(() => { registered.push([]) }, {
-          replace: (next: string[]) => { registered.push([...next]) },
-        })
-        return handle
-      },
+      listProviders: () => [{ id: 'openai', name: 'OpenAI' }, ...([...active].map(([id, name]) => ({ id, name })))],
+      registerAdapter: () => { throw new Error('native provider rows replace the synthetic adapter') },
     }
     capturedLlm = hostLlm
     bridge.attach(scopeCtx as never, capturedLlm)

@@ -19,11 +19,19 @@ export interface EditHost {
 interface EditClient {
   connection?: { rpc?: PresenceRpc }
   remote?: { session?: { attachment?: EditHost['attachment'] } }
+  get?: (name: string) => unknown
+}
+
+type RemoteSession = NonNullable<EditClient['remote']>['session']
+
+function readRemoteSession(client: EditClient): RemoteSession | undefined {
+  return typeof client.get === 'function'
+    ? client.get('remote.session') as RemoteSession | undefined
+    : client.remote?.session
 }
 
 export function bindEditHost(client: EditClient): EditHost {
   const rpc = client.connection?.rpc
-  const remote = client.remote?.session
   return {
     ...typeof rpc?.call === 'function' ? {
       prepare: (request, signal) => rpc.call(TEMP_WORKSPACE_CHANNEL, EDIT_PREPARE_ENDPOINT, request, signal),
@@ -37,7 +45,12 @@ export function bindEditHost(client: EditClient): EditHost {
       if (!response.ok) throw new HostOperationError('session/attachment-invalid')
       return response.json()
     },
-    ...typeof remote?.attachment === 'function' ? { attachment: request => remote.attachment!(request) } : {},
+    get attachment() {
+      const remote = readRemoteSession(client)
+      return typeof remote?.attachment === 'function'
+        ? (request: { sessionId: string; attachmentId: string }) => remote.attachment!(request)
+        : undefined
+    },
   }
 }
 

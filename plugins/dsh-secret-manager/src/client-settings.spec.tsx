@@ -1,5 +1,5 @@
 import { act, type ReactNode } from 'react'
-import { Simulate } from 'react-dom/test-utils'
+import { change as changeValue } from '@dsh-test/react-events'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,10 +20,6 @@ function rpc(respond: (endpoint: string, payload: unknown) => unknown) {
 
 function domFixture() {
   const dom = new JSDOM('<div id="root"></div>')
-  // jsdom lacks the legacy attachEvent/detachEvent pair React's input
-  // polyfill toggles on the focused element; inert no-ops keep it quiet.
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).attachEvent = () => {}
-  ;(dom.window.HTMLElement.prototype as unknown as Record<string, unknown>).detachEvent = () => {}
   const previous = new Map<string, unknown>()
   for (const [key, value] of Object.entries({
     window: dom.window, document: dom.window.document,
@@ -87,13 +83,13 @@ describe('SecretManagerSettings', () => {
     try {
       await render(<SecretManagerSettings call={call} sessionId="s" t={t} />)
       const calls = call.mock.calls.length
-      await act(async () => Simulate.change(input('sm-name-label'), { target: { value: 'BAD NAME' } } as never))
-      await act(async () => Simulate.change(input('sm-value-label'), { target: { value: 'k' } } as never))
+      await act(async () => changeValue(input('sm-name-label'), { target: { value: 'BAD NAME' } } as never))
+      await act(async () => changeValue(input('sm-value-label'), { target: { value: 'k' } } as never))
       await act(async () => button('保存').click())
       expect(dom.window.document.body.textContent).toContain('名称只能使用小写字母、数字和连字符')
       expect(call.mock.calls).toHaveLength(calls)
-      await act(async () => Simulate.change(input('sm-name-label'), { target: { value: 'ok-name' } } as never))
-      await act(async () => Simulate.change(input('sm-value-label'), { target: { value: 'value\nbreak' } } as never))
+      await act(async () => changeValue(input('sm-name-label'), { target: { value: 'ok-name' } } as never))
+      await act(async () => changeValue(input('sm-value-label'), { target: { value: 'value ' } } as never))
       await act(async () => button('保存').click())
       expect(dom.window.document.body.textContent).toContain('密钥值无效')
       expect(call.mock.calls).toHaveLength(calls)
@@ -105,9 +101,9 @@ describe('SecretManagerSettings', () => {
     const { dom, render, input, button, cleanup } = domFixture()
     try {
       await render(<SecretManagerSettings call={call} sessionId="s" t={t} />)
-      await act(async () => Simulate.change(input('sm-name-label'), { target: { value: 'x' } } as never))
+      await act(async () => changeValue(input('sm-name-label'), { target: { value: 'x' } } as never))
       const valueInput = input('sm-value-label')
-      await act(async () => Simulate.change(valueInput, { target: { value: 'sk-secret-value-1' } } as never))
+      await act(async () => changeValue(valueInput, { target: { value: 'sk-secret-value-1' } } as never))
       await act(async () => button('保存').click())
       const saves = call.mock.calls.filter(([endpoint]) => endpoint === 'save')
       expect(saves).toHaveLength(1)
@@ -124,7 +120,7 @@ describe('SecretManagerSettings', () => {
       await render(<SecretManagerSettings call={call} sessionId="s" t={t} />)
       await act(async () => buttons('替换')[0].click())
       const input = dom.window.document.querySelector<HTMLInputElement>('input[type="password"][aria-labelledby="sm-replace-label"]')!
-      await act(async () => Simulate.change(input, { target: { value: 'new-secret-value' } } as never))
+      await act(async () => changeValue(input, { target: { value: 'new-secret-value' } } as never))
       await act(async () => button('确认').click())
       const saves = call.mock.calls.filter(([endpoint]) => endpoint === 'save')
       expect(saves).toHaveLength(1)

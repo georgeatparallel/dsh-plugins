@@ -61,9 +61,6 @@
     "role": "feature",
     "visibility": "public",
     "wrapClient": true,
-    "runtimeDependencies": [
-      "@deepseek-ai/dsh-web-search-exa"
-    ],
     "entries": [
       {
         "id": "web-search-manager",
@@ -80,7 +77,6 @@
     "test": "vitest run --root ../.. --config vitest.editor-plugins.config.ts --maxWorkers=2 plugins/dsh-web-search-manager/src"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-web-search-exa": ">=0.2.0-rc.2",
     "@klarkxy/dsh-plugin-kit": "workspace:*",
     "zod": "^4.1.5"
   },
@@ -117,16 +113,16 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tool-web": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-web": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-web-fetch-http": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-web-search-deepseek": "0.2.2-rc.5",
-    "@types/react": "18.3.31",
-    "react": "^18.2.0"
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-web": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web-fetch-http": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web-search-deepseek": "0.3.0-rc.1",
+    "@types/react": "~19.3",
+    "react": "^19.3.1"
   },
   "keywords": [
     "dsh",

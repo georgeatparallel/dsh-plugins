@@ -14,6 +14,7 @@ const requireHost = createRequire(new URL('../../dsh-dev-index/package.json', im
 // Storage domain deps resolve through @klarkxy/dsh-plugin-kit's devDeps
 // (dsh-safe-auto deliberately keeps no devDep on dsh-storage-json).
 const requireKit = createRequire(new URL('../../dsh-plugin-kit/package.json', import.meta.url));
+const requireSafeAuto = createRequire(new URL('../package.json', import.meta.url));
 let host;
 try {
   const toolsPath = requireHost.resolve('@deepseek-ai/dsh-tools');
@@ -33,6 +34,7 @@ try {
     sandbox: await load(requireTools, '@deepseek-ai/dsh-sandbox'),
     storageDomain: await load(requireKit, '@deepseek-ai/dsh-storage-domain'),
     storageJson: await load(requireKit, '@deepseek-ai/dsh-storage-json'),
+    sessionTestkit: await load(requireSafeAuto, '@deepseek-ai/dsh-agent-loop-testkit'),
   };
 } catch (error) {
   if (process.env.CI || error.code !== 'MODULE_NOT_FOUND') throw error;
@@ -54,27 +56,35 @@ async function harness(t, { config = {} } = {}) {
     constructor(scope) { super(scope, 'sandboxPolicy'); }
     resolve() { return { mode: state.mode, workspaceRoot: root }; }
   }
+  const waitService = async name => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const value = ctx.get(name);
+      if (value !== undefined) return value;
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    throw new Error(`${name} did not activate`);
+  };
+  new host.sessionTestkit.MemorySessionDataService(ctx);
+  mounted.push(await ctx.plugin(host.projection.default));
+  await waitService('sessionProjections');
   mounted.push(await ctx.plugin(host.prompt.default, {}));
+  await waitService('systemPrompt');
   mounted.push(await ctx.plugin(host.tools.default));
-  // 0.2.2 rejects ctx.tools.execute until an executor is mounted. This is the
-  // native batch scheduler; the assertions below still require the real
+  const tools = await waitService('tools');
+  // The scoped-registry host schedules model-direct batches itself once a
+  // native root is selected; the assertions below still require the real
   // approval outcome and that a denied body never runs.
-  const execution = new host.pipeline.ToolExecutionPipeline(ctx);
-  ctx.tools.setExecutor({
-    describe: definitions => ({ schemas: definitions.map(definition => host.tools.projectToolSchema(definition, false)) }),
-    execute: input => host.pipeline.executeToolBatch(input, execution, () => 10),
-  });
+  tools.setRoot(new host.pipeline.NativeToolRegistry());
   mounted.push(await ctx.plugin(SandboxFixture));
   class WorkingDirectoryFixture extends Service {
     constructor(scope) { super(scope, 'workingDirectory'); }
     get() { return root; }
   }
   mounted.push(await ctx.plugin(WorkingDirectoryFixture));
-  // ApprovalService declares inject ['sessionProjections']: without the real
-  // registry composed first, the approval service never activates and every
-  // escalation fails closed as "no approval service is composed".
-  mounted.push(await ctx.plugin(host.projection.default));
+  // ApprovalService declares inject ['sessionProjections']: the registry is
+  // already active above, so the approval service can start before reviews.
   mounted.push(await ctx.plugin(host.approval.default, { policy: 'ask' }));
+  await waitService('approval');
   // Real JSON-backed storageDomain facility — safeAuto's apply() opens the
   // audit domain at mount; without this service the runtime never activates.
   const storageRoot = join(root, 'storages');
@@ -93,6 +103,7 @@ async function harness(t, { config = {} } = {}) {
     await storageBackend.close();
   });
   const modelFiber = await ctx.plugin(host.llm.default); mounted.push(modelFiber);
+  await waitService('llm');
   class Reviewer extends host.llm.LlmAdapter {
     async *stream(options) {
       seen.push(options);
@@ -107,26 +118,26 @@ async function harness(t, { config = {} } = {}) {
       yield { type: 'finish', reason: { kind: 'stop' } };
     }
   }
-  ctx.llm.registerAdapter(['conversation'], new Reviewer());
+  ctx.get('llm').registerAdapter(['conversation'], new Reviewer());
   const target = join(root, 'target.txt'); writeFileSync(target, 'before');
   const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] };
   // `write` consumes the real native escalation helper; effects stay in the temp directory.
-  ctx.tools.register({ name: 'write', description: 'escalating write fixture', parameters: { type: 'object', properties: {} }, output,
+  ctx.get('tools').register({ name: 'write', description: 'escalating write fixture', parameters: { type: 'object', properties: {} }, output,
     async execute(args, exec) {
       bodies.push('write');
       const mode = args.sandbox_permissions === undefined ? 'workspace-write' : await host.sandbox.approveEscalation({
         requestedMode: args.sandbox_permissions, effectiveMode: 'workspace-write', justification: args.justification, subject: 'operation',
-      }, { approver: ctx.approval, agent: exec.agent, callId: exec.callId, toolName: 'write', signal: exec.signal });
+      }, { approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId, toolName: 'write', signal: exec.signal });
       if (args.file_path !== target) throw new Error('fixture target mismatch');
       writeFileSync(target, args.content); return mode;
     } });
   // Shell and read fixtures never start a process; they only record that the body ran.
   for (const name of ['bash', 'pwsh', 'read', 'grep']) {
-    ctx.tools.register({ name, description: `${name} fixture`, parameters: { type: 'object', properties: {} }, output,
+    ctx.get('tools').register({ name, description: `${name} fixture`, parameters: { type: 'object', properties: {} }, output,
       async execute(args, exec) {
         const mode = args.sandbox_permissions === undefined ? state.mode : await host.sandbox.approveEscalation({
           requestedMode: args.sandbox_permissions, effectiveMode: state.mode, justification: args.justification, subject: 'command',
-        }, { approver: ctx.approval, agent: exec.agent, callId: exec.callId, toolName: name, signal: exec.signal });
+        }, { approver: ctx.get('approval'), agent: exec.agent, callId: exec.callId, toolName: name, signal: exec.signal });
         bodies.push(`${name}:${args.command ?? args.file_path ?? args.pattern}`);
         return mode;
       } });
@@ -150,7 +161,7 @@ async function harness(t, { config = {} } = {}) {
   mounted.push(await ctx.plugin(safeAuto, config));
   let calls = 0;
   const execute = async (name, args) => {
-    const batch = await ctx.tools.execute({
+    const batch = await ctx.get('tools').execute({
       calls: [{ type: 'tool-call', id: `call-${++calls}`, name, arguments: JSON.stringify(args) }],
       signal: new AbortController().signal,
       agent,
@@ -173,10 +184,10 @@ async function enableControl(h, t) {
     set: (session, value) => { h.state.mode = value; session.append('permission/preset', { preset: value }); },
   };
   const owner = createControl(parseConfig({ provider: 'conversation', model: 'one' }), {
-    table: { get: () => undefined, put: async () => {} }, presets, sandboxPolicy: h.ctx.sandboxPolicy,
+    table: { get: () => undefined, put: async () => {} }, presets, sandboxPolicy: h.ctx.get('sandboxPolicy'),
     sessions: { get: () => h.session, list: () => [h.session] },
   });
-  const detach = h.ctx.safeAutoRuntime.attach(owner);
+  const detach = h.ctx.get('safeAutoRuntime').attach(owner);
   t.after(async () => { detach(); await owner.dispose(); });
   const select = async value => owner.call('session.select', { sessionId: h.session.id,
     expectedRevision: (await owner.call('session.get', { sessionId: h.session.id })).revision, value });
@@ -197,7 +208,7 @@ test('escalated write: reviewer allow runs it once; deny returns the denial guid
     assert.match(input, /"sandbox_permissions": "danger-full-access"/);
     assert.deepEqual(h.decided(), ['allowed-once']);
     assert.deepEqual(h.downstream, []);
-    assert.equal(h.ctx.sandboxPolicy.resolve().mode, 'workspace-write', 'standing policy is never changed');
+    assert.equal(h.ctx.get('sandboxPolicy').resolve().mode, 'workspace-write', 'standing policy is never changed');
     // The observed native approval/decided confirms the durable grant — the
     // reviewer's verdict and the host's actual decision are recorded apart.
     // JSON durability includes async filesystem IO; one event-loop tick is
@@ -205,7 +216,7 @@ test('escalated write: reviewer allow runs it once; deny returns the denial guid
     let granted;
     const deadline = Date.now() + 3000;
     do {
-      granted = await h.ctx.safeAutoRuntime.history.list({});
+      granted = await h.ctx.get('safeAutoRuntime').history.list({});
       if (granted.items[0]?.approvalState === 'allowed-once') break;
       await new Promise(resolve => setTimeout(resolve, 10));
     } while (Date.now() < deadline);

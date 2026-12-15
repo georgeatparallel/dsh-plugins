@@ -11,7 +11,7 @@ import { sourceVersionOf } from './messages.ts'
 // DSH 0.2.2 replaced free-form `purpose` strings with a declaration-merged map
 // (LlmRequestPurposeMap, empty by default). Declare the title purpose so the
 // typed call still forwards `purpose: 'session-title'` to the LLM runtime.
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap {
     'session-title': true
   }

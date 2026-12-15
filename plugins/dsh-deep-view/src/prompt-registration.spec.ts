@@ -37,6 +37,7 @@ function registrationHost(options: {
       register(definition: { name?: string }) {
         if (options.registerError) throw options.registerError
         const name = definition.name ?? 'show_view'
+        if (tools.has(name)) throw new Error('duplicate tool ' + name)
         tools.set(name, definition)
         return () => { tools.delete(name) }
       },
@@ -80,7 +81,12 @@ function registered(contexts: Map<string, Contribution>): Contribution {
 
 function officialHost(includeRuntimeContext = true) {
   const ctx = new Context()
-  const systemPrompt = new SystemPrompt(ctx, { includeHarnessIdentity: false, includeRuntimeContext })
+  const systemPrompt = new SystemPrompt(ctx, {
+    includeHarnessIdentity: false,
+    includeRuntimeContext,
+    personaPrefix: { get: () => '' },
+    personaSuffix: { get: () => '' },
+  })
   const fixture = registrationHost()
   fixture.host.systemPrompt.section = contribution => systemPrompt.section(contribution as never)
   fixture.host.systemPrompt.context = contribution => systemPrompt.context(contribution as never)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CREATOR_PRESET_ID } from "@klarkxy/dsh-plugin-kit/contracts";
 
-import { CREATOR_GUIDANCE, OFFICIAL_LLMS_TXT, OFFICIAL_REPOSITORY } from "../src/creator-guidance.js";
+import { CREATOR_GUIDANCE, CREATOR_GUIDANCE_SECTION, OFFICIAL_LLMS_TXT, OFFICIAL_REPOSITORY } from "../src/creator-guidance.js";
 import { apply, resolveConfig, type CreatorPromptHost } from "../src/index.js";
 
 type Registration = Parameters<CreatorPromptHost["tools"]["register"]>;
@@ -58,7 +58,8 @@ describe("creator documentation guidance", () => {
     preset = undefined;
     for (const [, options] of registrations) expect(options?.when?.({ agent } as never)).toBe(false);
 
-    expect(section?.name).toBe("dsh-dev-index.creator-docs");
+    expect(section?.name).toBe(CREATOR_GUIDANCE_SECTION);
+    expect(section?.order).toBe(100);
     preset = CREATOR_PRESET_ID;
     expect(section?.text({ agent: { ctx: {} as never } })).toBe(CREATOR_GUIDANCE);
     preset = "standard";
@@ -86,6 +87,7 @@ describe("scoped RC1 tool registry", () => {
   it("only resolves tools for the exact live Creator scope, including after preset changes", () => {
     type Source = Parameters<NonNullable<CreatorPromptHost["tools"]["include"]>>[0];
     let included: Source | undefined;
+    let section: Section | undefined;
     const creator = { ctx: {} as never };
     const ordinary = { ctx: {} as never };
     const child = { ctx: {} as never, parent: creator };
@@ -100,7 +102,13 @@ describe("scoped RC1 tool registry", () => {
           return () => { included = undefined; };
         },
       },
-      systemPrompt: { section: () => () => undefined },
+      systemPrompt: {
+        section(value) {
+          section = value;
+          return () => undefined;
+        },
+        getSectionOrder: () => 5000,
+      },
       agentPresets: {
         composedPreset: context => context === creator.ctx ? creatorPreset : "standard",
       },
@@ -121,6 +129,13 @@ describe("scoped RC1 tool registry", () => {
     expect(included?.getAll(creator)).toEqual([]);
     creatorPreset = CREATOR_PRESET_ID;
     expect(included?.get("dsh_plugins", creator)?.name).toBe("dsh_plugins");
+    // Included entries never render ToolDefinition.guidance, so the plugin
+    // carries the section itself at the named tool-SDK placement.
+    expect(section?.name).toBe(CREATOR_GUIDANCE_SECTION);
+    expect(section?.order).toBe(5000);
+    expect(section?.text({ agent: creator } as never)).toBe(CREATOR_GUIDANCE);
+    expect(section?.text({ agent: ordinary } as never)).toBe("");
+    expect(section?.text({} as never)).toBe("");
     for (const release of releases.reverse()) void release();
     expect(included).toBeUndefined();
   });

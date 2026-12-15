@@ -14,6 +14,20 @@ export const inject = ['settings', 'webServer', 'connection', 'systemPrompt'] as
 export const CHANNEL = '/dsh-model-hub'
 export const Config = Schema.object({})
 
+
+type SubagentSelectionService = {
+  current?(): unknown
+  allowedRoutes?(): unknown
+}
+
+function readSubagentSelection(selection: SubagentSelectionService | undefined): unknown {
+  if (typeof selection?.allowedRoutes === 'function') {
+    const allowedModels = selection.allowedRoutes()
+    return { enabled: allowedModels !== undefined, allowedModels: allowedModels ?? [] }
+  }
+  return selection?.current?.()
+}
+
 export function apply(ctx: Context): void {
   const logger = installPluginLogger(ctx, name, { forwardHostWarnError: false })
   registerHubModelSettingsChanges(ctx)
@@ -29,7 +43,7 @@ export function apply(ctx: Context): void {
     name: 'model-hub:subagent-cast',
     order: ctx.systemPrompt.getSectionOrder('TOOL_SUBAGENT') + 1,
     interpolate: false,
-    text: () => cast.promptText(() => (ctx.get('subagentModelSelection') as { current(): unknown } | undefined)?.current()),
+    text: () => cast.promptText(() => readSubagentSelection(ctx.get('subagentModelSelection') as SubagentSelectionService | undefined)),
   })
   ctx.effect(() => registerHostRpc(ctx as unknown as HostRpcContext, CHANNEL, async (endpoint, payload, signal) => {
     try {

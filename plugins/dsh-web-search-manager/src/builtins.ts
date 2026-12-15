@@ -6,11 +6,10 @@ import {
   DEEPSEEK_DEFAULT_MODEL,
   DeepSeekSearchProvider,
 } from '@deepseek-ai/dsh-web-search-deepseek'
-import { ExaSearchProvider } from '@deepseek-ai/dsh-web-search-exa'
 import { HttpFetchProvider } from '@deepseek-ai/dsh-web-fetch-http'
 import { JinaFirstFetchProvider } from './jina-fetch.ts'
 import { SEARCH_ENGINE_ID, SearchEngineProvider } from './search-engine.ts'
-import { BochaSearchProvider, BraveSearchProvider, FirecrawlSearchProvider, LinkupSearchProvider, PerplexitySearchProvider, YouSearchProvider, SerperSearchProvider, ZhipuSearchProvider } from './rest-search.ts'
+import { BochaSearchProvider, BraveSearchProvider, ExaSearchProvider, FirecrawlSearchProvider, LinkupSearchProvider, PerplexitySearchProvider, YouSearchProvider, SerperSearchProvider, ZhipuSearchProvider } from './rest-search.ts'
 import { FirecrawlFetchProvider } from './firecrawl-fetch.ts'
 import { TavilySearchProvider } from './tavily.ts'
 import { registerNativeSearch, registerNativeFetch, type ProviderConfiguration } from './native-providers.ts'
@@ -69,7 +68,6 @@ export function registerBuiltins(web: WebRegistry, configuration: ProviderConfig
       signupUrl: 'https://dashboard.exa.ai/api-keys',
     }, options => new ExaSearchProvider({
       apiKey: options.apiKey ?? '', baseURL: options.baseURL ?? 'https://api.exa.ai',
-      searchType: 'auto', highlightsPerResult: 1,
     }))
     registerSearch({
       id: 'brave', label: 'Brave', description: 'Brave Search API。',

@@ -1,14 +1,15 @@
 import { resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
-import Sessions, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import Query from '@deepseek-ai/dsh-session-query'
-import Tools, { projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { ToolExecutionPipeline, executeToolBatch } from '@deepseek-ai/dsh-tools/pipeline'
+import Tools from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveConfig, type Config } from './contracts.ts'
 import { createCursorKey } from './cursor.ts'
 import { registerSessionTools } from './tools.ts'
+import { liveTestSession, mountTestSessionStack } from './session-test.ts'
 
 // Only prompt assembly is stubbed. Registration, schema validation, dispatch,
 // sessions, observations and queries use the official host implementations.
@@ -23,25 +24,17 @@ async function fixture(config: Config = {}, services?: Record<string, unknown>) 
   const ctx = new Context(); contexts.push(ctx)
   await ctx.plugin(PromptStub)
   await ctx.plugin(Tools)
-  await ctx.plugin(Sessions)
+  await mountTestSessionStack(ctx)
   await ctx.plugin(Query)
   if (services !== undefined) {
     const base = ctx.get.bind(ctx)
     ctx.get = ((name: string) => services[name] ?? base(name)) as typeof ctx.get
   }
-  // The registry only dispatches to a mounted executor now. Install the same
-  // executor the native deployment composes — the official batch scheduler
-  // over the shared pipeline, built from the public dsh-tools/pipeline entry
-  // so no extra dependency is needed.
-  const pipeline = new ToolExecutionPipeline(ctx)
-  ctx.effect(() => ctx.tools.setExecutor({
-    describe: definitions => ({ schemas: definitions.map(definition => projectToolSchema(definition, false)) }),
-    execute: input => executeToolBatch(input, pipeline, () => 10),
-  }))
+  ctx.effect(() => ctx.tools.setRoot(new NativeToolRegistry()))
   let unregisterTools: (() => void) | undefined
   ctx.effect(() => unregisterTools = registerSessionTools(ctx, resolveConfig({ pageChars: 1_000, ...config }), createCursorKey()))
-  const root = ctx.sessions.create(SessionId('root'), { meta: { cwd: resolve('a') } })
-  const child = ctx.sessions.create(SessionId('child'), { meta: { cwd: resolve('b'), parentSession: root.id } })
+  const root = await liveTestSession(ctx, SessionId('root'), { cwd: resolve('a') })
+  const child = await liveTestSession(ctx, SessionId('child'), { cwd: resolve('b'), parentSession: root.id })
   for (const session of [root, child]) {
     session.append('turn/start', { turn: 1 })
     session.append('user/message', { id: 'u', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'alpha '.repeat(500) }] }, { surfaceOp: 'append' })
@@ -183,7 +176,7 @@ describe('agent action tools follow their own switches', () => {
     [true, true, ['fork_session', 'send_session_message']],
   ] as const)('registers only the enabled tools (allowSelfFork=%s, allowSendMessage=%s)', async (fork, send, expected) => {
     const { ctx } = await fixture({ allowSelfFork: fork, allowSendMessage: send })
-    const names = ctx.tools.schemas().map(schema => schema.name)
+    const names = ctx.tools.getAll().map(tool => tool.name)
     for (const read of ['list_sessions', 'search_sessions', 'read_session']) {
       expect(names).toContain(read)
     }

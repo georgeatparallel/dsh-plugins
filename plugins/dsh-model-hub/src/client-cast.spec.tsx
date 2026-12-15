@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
+import { blur as blurElement, change as changeValue } from '@dsh-test/react-events'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it, vi } from 'vitest'
 import { CastPage, type CastApi, type CastState } from './client-cast.tsx'
@@ -225,18 +225,18 @@ describe('subagent configuration page', () => {
       }),
     })
     await render(root, client)
-    await act(async () => Simulate.change(tendencies(dom)[0]!, { target: { value: 'local draft' } } as never))
+    await act(async () => changeValue(tendencies(dom)[0]!, { target: { value: 'local draft' } } as never))
     current = { ...state, tendencyRevision: 3, routes: [{ ...state.routes[0]!, tendency: 'remote note' }, state.routes[1]!] }
     await act(async () => changed())
     expect(tendencies(dom)[0]!.value).toBe('local draft')
     expect(dom.window.document.body.textContent).toContain('Currently saved: remote note')
-    await act(async () => Simulate.blur(tendencies(dom)[0]!))
+    await act(async () => blurElement(tendencies(dom)[0]!))
     expect(client.setCastTendency).toHaveBeenCalledExactlyOnceWith({ provider: 'p', model: 'one', tendency: 'local draft', expectedRevision: 2 })
     expect(dom.window.document.body.textContent).toContain('your draft is preserved')
     await act(async () => dom.window.document.querySelector<HTMLButtonElement>('.cast-banner button')!.click())
     expect(tendencies(dom)[0]!.value).toBe('local draft')
     expect(client.setCastTendency).toHaveBeenCalledTimes(1)
-    await act(async () => Simulate.blur(tendencies(dom)[0]!))
+    await act(async () => blurElement(tendencies(dom)[0]!))
     expect(client.setCastTendency).toHaveBeenLastCalledWith({ provider: 'p', model: 'one', tendency: 'local draft', expectedRevision: 3 })
     expect(tendencies(dom)[0]!.value).toBe('local draft')
     expect(dom.window.document.querySelector('[role="alert"]')).toBeNull()
@@ -246,7 +246,7 @@ describe('subagent configuration page', () => {
     let changed!: () => void, current = state
     const client = api({ getCast: async () => current, subscribeChanges: onChange => { changed = onChange; return () => {} } })
     await render(root, client)
-    await act(async () => Simulate.change(tendencies(dom)[1]!, { target: { value: 'second draft' } } as never))
+    await act(async () => changeValue(tendencies(dom)[1]!, { target: { value: 'second draft' } } as never))
     current = { ...state, revision: 6, tendencyRevision: 3, routes: [{ ...state.routes[1]!, index: 0, tendency: 'remote' }] }
     await act(async () => changed())
     expect(tendencies(dom)).toHaveLength(1)
@@ -367,14 +367,14 @@ describe('subagent configuration page', () => {
     const client = api()
     await render(root, client)
     const first = tendencies(dom)[0]!
-    await act(async () => Simulate.blur(first))
+    await act(async () => blurElement(first))
     expect(client.setCastTendency).not.toHaveBeenCalled()
-    await act(async () => Simulate.change(first, { target: { value: 'code review' } } as never))
-    await act(async () => Simulate.blur(first))
+    await act(async () => changeValue(first, { target: { value: 'code review' } } as never))
+    await act(async () => blurElement(first))
     expect(client.setCastTendency).toHaveBeenCalledTimes(1)
     expect(client.setCastTendency).toHaveBeenCalledWith({ provider: 'p', model: 'one', tendency: 'code review', expectedRevision: 2 })
     const second = tendencies(dom)[1]!
-    await act(async () => Simulate.blur(second))
+    await act(async () => blurElement(second))
     expect(client.setCastTendency).toHaveBeenCalledTimes(1)
   }))
 
@@ -442,8 +442,8 @@ describe('subagent configuration page', () => {
     const client = api({ setCastTendency: vi.fn(() => write.promise) })
     await render(root, client)
     const input = tendencies(dom)[0]!
-    await act(async () => Simulate.change(input, { target: { value: 'triage' } } as never))
-    await act(async () => Simulate.blur(input))
+    await act(async () => changeValue(input, { target: { value: 'triage' } } as never))
+    await act(async () => blurElement(input))
     expect(dom.window.document.body.textContent).toContain('Saving…')
     expect(castSwitch(dom).disabled).toBe(true)
     expect(triggers(dom).every(button => button.disabled)).toBe(true)

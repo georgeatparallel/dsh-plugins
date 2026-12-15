@@ -1,4 +1,10 @@
-# Enabled when installed. Do not disable the host built-in title provider.
+# Enabled when installed. While that row is enabled, the native first-prompt
+# provider stays disabled so both providers never race for the exclusive slot.
+# Bundle rows can appear after base rows during composition, so an absent row
+# counts as enabled here; disabling this row re-evaluates and restores it.
+- id: session-title-llm
+  disabled: !!js "![...ctx.loader.entries()].some((entry) => entry.options?.name === '@klarkxy/dsh-current-title' && entry.options?.id === 'current-title' && entry.disabled)"
+
 - insert:
     - id: current-title
       name: '@klarkxy/dsh-current-title'

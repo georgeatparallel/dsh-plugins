@@ -31,6 +31,7 @@ import {
   createModelSettingsSubscriber, modelSettingsChangesRemote, type ModelSettingsSubscriber,
 } from './model-settings-client.ts'
 import { registerSessionSettingsItem } from './client-utils.ts'
+import { cordisRoot } from './cordis-root.ts'
 import {
   AUXILIARY_MODEL_CHANNEL, AUXILIARY_MODEL_CHANGES_IDENTITY, AUXILIARY_MODEL_NS,
   type AuxiliaryModelDefaults, type RpcResult,
@@ -96,7 +97,7 @@ class AuxiliaryRpcError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'AuxiliaryRpcError' }
 }
 
-/** The client services this card reads; the shared service passes ctx.root. */
+/** The client services this card reads; the shared service passes the Cordis root context. */
 export interface AuxiliaryModelClient {
   connection: {
     rpc: { call(channel: string, endpoint: string, payload: unknown): Promise<unknown> }
@@ -445,7 +446,7 @@ function acquireAuxiliaryModelCard(root: AuxiliaryRoot, ctx: Context): Auxiliary
   // order, on the last release.
   const watchLease = acquireWatchCoordinator(root).mount()
   const subscriber: ModelSettingsSubscriber = createModelSettingsSubscriber(
-    ctx.root as unknown as Parameters<typeof createModelSettingsSubscriber>[0],
+    cordisRoot<Parameters<typeof createModelSettingsSubscriber>[0]>(ctx),
     AUXILIARY_MODEL_PACKAGE,
     AUXILIARY_MODEL_CHANGES_IDENTITY,
     ns => ns === AUXILIARY_MODEL_NS,
@@ -471,7 +472,7 @@ function acquireAuxiliaryModelCard(root: AuxiliaryRoot, ctx: Context): Auxiliary
        * Management section — no business plugin has to provide it. The waits
        * sit on the root context, so they live exactly as long as the card. */
       if (!stopItem) {
-        stopItem = registerSessionSettingsItem(ctx.root, {
+        stopItem = registerSessionSettingsItem(cordisRoot<Context>(ctx), {
           id: AUXILIARY_MODEL_SEAT_ID,
           order: AUXILIARY_MODEL_SEAT_ORDER,
         }, render)
@@ -509,7 +510,7 @@ function acquireAuxiliaryModelCard(root: AuxiliaryRoot, ctx: Context): Auxiliary
  * once, so a double call cannot unbalance the shared refcount.
  */
 export function registerAuxiliaryModelSettings(ctx: Context): () => void {
-  const root = ctx.root as unknown as AuxiliaryRoot
+  const root = cordisRoot<AuxiliaryRoot>(ctx)
   const service = acquireAuxiliaryModelCard(root, ctx)
   try {
     service.retain()

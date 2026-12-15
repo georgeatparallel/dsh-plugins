@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import Query from '@deepseek-ai/dsh-session-query'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ import {
   type PresenceModelHost,
   type PresenceServices,
 } from './welcome-back.ts'
+import { liveTestSession, mountTestSessionStack } from './session-test.ts'
 
 const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
@@ -31,8 +32,8 @@ const shared = () => createSharedCalls()
 
 async function fixture(config: Partial<Parameters<typeof resolveConfig>[0]> = {}, id = 'presence') {
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Sessions); await ctx.plugin(Query, [])
-  const session = ctx.sessions.create(SessionId(id), { meta: { cwd: resolve('fixture') } })
+  await mountTestSessionStack(ctx); await ctx.plugin(Query, [])
+  const session = await liveTestSession(ctx, SessionId(id), { cwd: resolve('fixture') })
   return { ctx, session, config: resolveConfig(config) }
 }
 
@@ -273,9 +274,8 @@ describe('welcome-back preparation', () => {
       services(ctx, { agents: { get: () => ({ status: 'running' }) } }),
       config, undefined, { sessionId: session.id }, new AbortController().signal, () => last + 90 * MIN)
     expect(running).toEqual({ show: false })
-    const child = ctx.sessions.create(SessionId('presence-child'), {
-      meta: { cwd: resolve('fixture'), origin: 'subagent', delegationDepth: 1, parentSession: session.id },
-    })
+    const child = await liveTestSession(ctx, SessionId('presence-child'),
+      { cwd: resolve('fixture'), origin: 'subagent', delegationDepth: 1, parentSession: session.id })
     child.append('turn/start', { turn: 1 })
     request(child, 'Delegated task')
     const childValue = await prepareWelcomeBack(services(ctx), config, undefined, { sessionId: child.id },
@@ -536,9 +536,8 @@ describe('ghost continuation suggestions', () => {
     expect(await suggestContinuation(services(ctx), config, stub, cache, shared(), { sessionId: session.id }, signal))
       .toEqual({ text: null, pending: true })
     conversation(session)
-    const child = ctx.sessions.create(SessionId('suggest-child'), {
-      meta: { cwd: resolve('fixture'), origin: 'subagent', delegationDepth: 1, parentSession: session.id },
-    })
+    const child = await liveTestSession(ctx, SessionId('suggest-child'),
+      { cwd: resolve('fixture'), origin: 'subagent', delegationDepth: 1, parentSession: session.id })
     child.append('turn/start', { turn: 1 })
     expect(await suggestContinuation(services(ctx), config, stub, cache, shared(), { sessionId: child.id }, signal))
       .toEqual({ text: null })

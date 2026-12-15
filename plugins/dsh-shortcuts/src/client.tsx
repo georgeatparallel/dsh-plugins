@@ -274,7 +274,9 @@ export function apply(ctx: Context): void {
       sessions: hostFace.sessions,
       layout: layoutSvc,
       locale: client.locale,
-      remoteSession: (typeof hostFace.get === 'function' ? (hostFace.get('remote.session') as RemoteSessionServiceLike | undefined) : undefined) ?? hostFace.remote?.session ?? null,
+      remoteSession: (typeof hostFace.get === 'function'
+        ? hostFace.get('remote.session') as RemoteSessionServiceLike | undefined
+        : hostFace.remote?.session) ?? null,
     })
     controller.setRuntimePlatform(shortcuts.runtime, shortcuts.platform)
     activeFindController = controller

@@ -81,8 +81,9 @@ const STANDARD_ROSTER = [
   ["tool-ask-user", "@deepseek-ai/dsh-tool-ask-user"],
   ["tool-todo", "@deepseek-ai/dsh-tool-todo"],
   ["tool-web", "@deepseek-ai/dsh-tool-web"],
+  ["tool-cordis", "@deepseek-ai/dsh-tool-cordis"],
   ["present", "@deepseek-ai/dsh-tool-present"],
-  ["tool-office", "@deepseek-ai/dsh-tool-office"],
+  ["tool-document", "@deepseek-ai/dsh-tool-document"],
   ["tool-plugin-manager", "@deepseek-ai/dsh-plugin-manager/tools"],
   ["tool-plugin-market", "@deepseek-ai/dsh-plugin-market/tools"],
 ];
@@ -246,7 +247,7 @@ test("tool roster retains the expected native capabilities", () => {
   assert.deepEqual(roster(patch), STANDARD_ROSTER);
 });
 
-test("tool roster matches the installed target host apart from retained disabled entries", () => {
+test("tool roster matches the target host apart from retained disabled entries", () => {
   const hostManifest = import.meta.resolve('@deepseek-ai/dsh-web-app/package.json');
   const host = readFileSync(new URL('./presets/standard.patch.yml', hostManifest), 'utf8');
   const retained = new Set(['tool-subagent-codex', 'tool-subagent-claude-code', 'tool-ralph']);
@@ -323,20 +324,20 @@ test("package manifest follows the repository release conventions", () => {
     access: "public",
     registry: "https://registry.npmjs.org/",
   });
-  // The preset uses modelSelection and the merged control tool from this host,
-  // and its standard roster mounts tool-office from rc.2 onward.
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.2');
+  // The preset's standard roster mounts tool-document, which first appears in
+  // the 0.3 host line.
+  assert.equal(manifest.engines.dsh, '>=0.3.0-rc.1');
   assert.deepEqual(manifest.dsh, {
     bundle: { patch: "./cordis.patch.yml" },
     client: { platform: "web", inject: ["@deepseek-ai/dsh-client-locale"] },
   });
   const expectedDev = {
-    '@deepseek-ai/dsh-agent': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-agent-preset-registry': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-llm': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-session': '0.2.2-rc.5',
-    '@deepseek-ai/dsh-system-prompt': '0.2.2-rc.5',
-    '@deepseek-ai/schemastery': '3.19.0',
+    '@deepseek-ai/dsh-agent': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-agent-preset-registry': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-llm': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-session': '0.3.0-rc.1',
+    '@deepseek-ai/dsh-system-prompt': '0.3.0-rc.1',
+    '@deepseek-ai/schemastery': '3.20.0',
   };
   for (const [dependency, version] of Object.entries(expectedDev)) {
     assert.ok(manifest.peerDependencies[dependency]?.startsWith(">="), dependency);

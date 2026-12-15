@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Keep the preset's plugin roster in sync with the installed host's `standard`
+ * Keep the preset's plugin roster in sync with the target host's `standard`
  * preset.
  *
  * The preset intentionally retains a few host rows that the stock standard

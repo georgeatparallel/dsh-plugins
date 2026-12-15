@@ -1,9 +1,9 @@
 import { createHmac } from 'node:crypto'
 import { resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
-import SessionStore, { Session, SessionId, type SessionEvent, type SessionHeader, type SessionLogOffset } from '@deepseek-ai/dsh-session'
-import { foldSurface } from '@deepseek-ai/dsh-session/surface'
+import { buildForkSeed, SessionId, SessionLogOffset, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionQueryEngine, { SessionQueryError, SessionSearchCursor, type SessionEventResultFilter, type SessionObservation, type SessionSearchRequest } from '@deepseek-ai/dsh-session-query'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolveConfig } from './contracts.ts'
 import { callerFromExecution } from './caller.ts'
@@ -11,6 +11,8 @@ import { itemsFromSurface, pageItems } from './conversation.ts'
 import { createCursorKey, decodeCursor, encodeCursor } from './cursor.ts'
 import { listSessions, readSession, searchSessions } from './query.ts'
 import { apply } from './index.ts'
+import { foldSurface } from './session-surface.ts'
+import { liveTestSession, liveTestSessionOptions, unpublishedTestSession, mountTestSessionStack } from './session-test.ts'
 
 const HERE_CWD = resolve(process.cwd(), 'session-fixture', 'here')
 const OTHER_CWD = resolve(process.cwd(), 'session-fixture', 'other')
@@ -44,6 +46,23 @@ class ScanQuery extends SessionQueryEngine {
 
   override searchEvents(): Promise<never> {
     return Promise.reject(new SessionQueryError('session search is disabled in this deployment', 'SESSION_QUERY_SEARCH_DISABLED'))
+  }
+}
+
+class ColdMemorySessionDataService extends MemorySessionDataService {
+  constructor(ctx: Context, private readonly cold: Map<string, ColdLog>) {
+    super(ctx)
+  }
+
+  override open(id: SessionId, options: never): Promise<never> {
+    const log = this.cold.get(id)
+    if (log === undefined) return super.open(id, options)
+    return Promise.resolve(this.replayDecodedLog({
+      header: structuredClone(log.header),
+      events: structuredClone(log.events),
+      inheritedEventCount: log.inheritedEventCount,
+      eventState: 'detached',
+    })) as Promise<never>
   }
 }
 
@@ -92,9 +111,9 @@ afterEach(async () => {
 describe('session discovery', () => {
   it('lists across directories, ranks the caller directory first, and filters without inventing ids', async () => {
     const { ctx, query } = await mount()
-    const caller = live(ctx, 'caller', HERE_CWD, 50)
-    live(ctx, 'newer-other', OTHER_CWD, 200, 'Elsewhere')
-    live(ctx, 'older-here', HERE_CWD, 100, 'Here')
+    const caller = await live(ctx, 'caller', HERE_CWD, 50)
+    await live(ctx, 'newer-other', OTHER_CWD, 200, 'Elsewhere')
+    await live(ctx, 'older-here', HERE_CWD, 100, 'Here')
     const exec = { signal: new AbortController().signal, agent: { session: caller } }
     const listed = await listSessions(query, {}, exec, config, cursors)
     expect(listed.status).toBe('ok')
@@ -113,8 +132,8 @@ describe('session discovery', () => {
 
   it('filters by parent and creation time', async () => {
     const { ctx, query } = await mount()
-    const parent = live(ctx, 'parent', HERE_CWD, 10)
-    ctx.sessions.create(SessionId('child'), { meta: { cwd: OTHER_CWD, createdAt: 20, parentSession: parent.id } })
+    const parent = await live(ctx, 'parent', HERE_CWD, 10)
+    await liveTestSession(ctx, SessionId('child'), { cwd: OTHER_CWD, createdAt: 20, parentSession: parent.id })
     const exec = { signal: new AbortController().signal, agent: { session: parent } }
     const children = await listSessions(query, { parentSessionId: 'parent' }, exec, config, cursors)
     expect(okItems(children).map(item => item.sessionId)).toEqual(['child'])
@@ -125,9 +144,9 @@ describe('session discovery', () => {
   })
 
   it('reads a live session and a cold stored session', async () => {
-    const cold = detached('cold', 'stored line')
+    const cold = await detached('cold', 'stored line')
     const { ctx, query } = await mount(new Map([['cold', cold]]))
-    const liveSession = live(ctx, 'live', HERE_CWD, 1)
+    const liveSession = await live(ctx, 'live', HERE_CWD, 1)
     say(liveSession, 'live line')
     const signal = new AbortController().signal
     const liveRead = await readSession(query, { mode: 'details', sessionId: 'live' }, { signal }, config, cursors)
@@ -140,7 +159,7 @@ describe('session discovery', () => {
 
   it('pages one oversized message without dropping the tail', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'long', HERE_CWD, 1)
+    const session = await live(ctx, 'long', HERE_CWD, 1)
     const text = 'abcdefghij'.repeat(250)
     say(session, text)
     const pages: string[] = []
@@ -169,9 +188,9 @@ describe('session discovery', () => {
 
   it('keeps fork-inherited text and reports surface replacement separately from the transcript', async () => {
     const { ctx, query } = await mount()
-    const parent = live(ctx, 'parent', HERE_CWD, 1)
+    const parent = await live(ctx, 'parent', HERE_CWD, 1)
     say(parent, 'from parent')
-    const child = ctx.sessions.fork(parent, undefined, SessionId('child'))
+    const child = await forkLive(ctx, parent, SessionId('child'))
     say(child, 'child only')
     const read = await readSession(query, { mode: 'details', sessionId: 'child' }, { signal: new AbortController().signal }, config, cursors)
     expect(read.status).toBe('ok')
@@ -179,7 +198,7 @@ describe('session discovery', () => {
     const items = read.items as Array<{ text: string; inherited: boolean }>
     expect(items.map(item => [item.text, item.inherited])).toEqual([['from parent', true], ['child only', false]])
 
-    const compacted = live(ctx, 'compacted', HERE_CWD, 2)
+    const compacted = await live(ctx, 'compacted', HERE_CWD, 2)
     const original = say(compacted, 'original words')
     compacted.append('user/message', message('compacted summary'), {
       surfaceOp: { op: 'replace', startSeq: original.seq, endSeq: original.seq },
@@ -204,7 +223,7 @@ describe('session discovery', () => {
 
   it('summarizes tools, omits reasoning, and can include tool detail', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'tools', HERE_CWD, 1)
+    const session = await live(ctx, 'tools', HERE_CWD, 1)
     session.append('assistant/message', {
       turn: 1,
       step: 1,
@@ -249,7 +268,7 @@ describe('session discovery', () => {
 
   it('rejects a malformed cursor, a tampered cursor, and a stale cut', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'cut', HERE_CWD, 1)
+    const session = await live(ctx, 'cut', HERE_CWD, 1)
     say(session, 'one'.repeat(400))
     const signal = new AbortController().signal
     const readable = await readSession(query, { mode: 'details', sessionId: 'cut' }, { signal }, config, cursors)
@@ -284,9 +303,9 @@ describe('session discovery', () => {
 
   it('returns typed search failures and ranks snippets from the caller directory', async () => {
     const { ctx, query } = await mount()
-    const caller = live(ctx, 'caller', HERE_CWD, 10)
+    const caller = await live(ctx, 'caller', HERE_CWD, 10)
     say(caller, 'shared-token here')
-    const other = live(ctx, 'other', OTHER_CWD, 20)
+    const other = await live(ctx, 'other', OTHER_CWD, 20)
     say(other, 'shared-token elsewhere')
     const exec = { signal: new AbortController().signal, agent: { session: caller } }
     const found = await searchSessions(query, { query: 'shared-token' }, exec, config, cursors)
@@ -315,16 +334,18 @@ describe('session discovery', () => {
 
   it('searches current titles with exact matches first, across live and persisted sessions without full-text search', async () => {
     const cold = new Map<string, ColdLog>()
-    const persisted = Session.create(SessionId('cold-title'))
+    const fixtureCtx = new Context()
+    contexts.push(fixtureCtx)
+    const persisted = await unpublishedTestSession(fixtureCtx, { id: SessionId('cold-title') })
     ;(persisted.append as (type: string, data: unknown) => void)('session/title', { title: 'SESSION-MANAGER', messageSeqs: [], source: { kind: 'user' } })
     cold.set('cold-title', { header: { ...persisted.header, cwd: OTHER_CWD, createdAt: 5 }, events: [...persisted.snapshotEvents()], inheritedEventCount: 0 })
     const { ctx, query } = await mount(cold)
-    const caller = live(ctx, 'caller-title', HERE_CWD, 10, 'Other')
-    live(ctx, 'partial-here', HERE_CWD, 40, 'Fix session-manager menu')
-    live(ctx, 'partial-other', OTHER_CWD, 50, 'session-manager design')
-    const renamed = live(ctx, 'renamed', HERE_CWD, 20, 'session-manager old')
+    const caller = await live(ctx, 'caller-title', HERE_CWD, 10, 'Other')
+    await live(ctx, 'partial-here', HERE_CWD, 40, 'Fix session-manager menu')
+    await live(ctx, 'partial-other', OTHER_CWD, 50, 'session-manager design')
+    const renamed = await live(ctx, 'renamed', HERE_CWD, 20, 'session-manager old')
     ;(renamed.append as (type: string, data: unknown) => void)('session/title', { title: 'New name', messageSeqs: [], source: { kind: 'user' } })
-    live(ctx, 'no-title', HERE_CWD, 30)
+    await live(ctx, 'no-title', HERE_CWD, 30)
     query.mode = 'disabled'
     const exec = { agent: { session: caller } }
     const found = await searchSessions(query, { query: 'session-manager', scope: 'title' }, exec, config, cursors)
@@ -337,12 +358,12 @@ describe('session discovery', () => {
 
   it('paginates title and content modes together without duplicate sessions or missing later projects', async () => {
     const { ctx, query } = await mount()
-    const caller = live(ctx, 'title-caller', HERE_CWD, 1)
-    const exact = live(ctx, 'exact-title', OTHER_CWD, 2, 'Design')
-    const partial = live(ctx, 'partial-title', HERE_CWD, 3, 'DESIGN notes')
+    const caller = await live(ctx, 'title-caller', HERE_CWD, 1)
+    const exact = await live(ctx, 'exact-title', OTHER_CWD, 2, 'Design')
+    const partial = await live(ctx, 'partial-title', HERE_CWD, 3, 'DESIGN notes')
     say(exact, 'design text'); say(partial, 'design text')
-    say(live(ctx, 'body-here', HERE_CWD, 4, 'Other'), 'design body here')
-    say(live(ctx, 'body-other', OTHER_CWD, 5, 'Other'), 'design body elsewhere')
+    say(await live(ctx, 'body-here', HERE_CWD, 4, 'Other'), 'design body here')
+    say(await live(ctx, 'body-other', OTHER_CWD, 5, 'Other'), 'design body elsewhere')
     const exec = { agent: { session: caller } }
     const matches: Record<string, unknown>[] = []
     let cursor: string | undefined
@@ -362,10 +383,10 @@ describe('session discovery', () => {
 
   it('keeps provider cursor page size stable while titles and duplicate hits consume only part of a page', async () => {
     const { ctx, query } = await mount()
-    const caller = live(ctx, 'stable-caller', HERE_CWD, 1)
-    say(live(ctx, 'stable-title', HERE_CWD, 2, 'design'), 'design')
-    say(live(ctx, 'stable-title-other', OTHER_CWD, 3, 'design notes'), 'design')
-    for (let i = 0; i < 5; i++) say(live(ctx, `stable-body-${i}`, i < 4 ? HERE_CWD : OTHER_CWD, 10 + i, 'Other'), 'design')
+    const caller = await live(ctx, 'stable-caller', HERE_CWD, 1)
+    say(await live(ctx, 'stable-title', HERE_CWD, 2, 'design'), 'design')
+    say(await live(ctx, 'stable-title-other', OTHER_CWD, 3, 'design notes'), 'design')
+    for (let i = 0; i < 5; i++) say(await live(ctx, `stable-body-${i}`, i < 4 ? HERE_CWD : OTHER_CWD, 10 + i, 'Other'), 'design')
     const search = query.searchSessions.bind(query)
     query.searchSessions = async (request, exec) => {
       const state = request.cursor ? JSON.parse(String(request.cursor)) : undefined
@@ -388,8 +409,8 @@ describe('session discovery', () => {
 
   it('binds title continuation to current names and mode, with literal text and explicit failures', async () => {
     const { ctx, query } = await mount()
-    const one = live(ctx, 'title-one', HERE_CWD, 1, '[Design]')
-    live(ctx, 'title-two', OTHER_CWD, 2, '[Design] more')
+    const one = await live(ctx, 'title-one', HERE_CWD, 1, '[Design]')
+    await live(ctx, 'title-two', OTHER_CWD, 2, '[Design] more')
     const first = await searchSessions(query, { query: '[design]', scope: 'title', limit: 1 }, {}, config, cursors)
     const cursor = (first as { nextCursor?: string }).nextCursor
     expect(cursor).toBeTypeOf('string')
@@ -398,7 +419,7 @@ describe('session discovery', () => {
     expect(await searchSessions(query, { query: '[design]', scope: 'title', limit: 1, cursor }, {}, config, cursors)).toMatchObject({ status: 'failed', code: 'SESSION_QUERY_STALE_CURSOR' })
     const both = await searchSessions(query, { query: '[design]', scope: 'both', limit: 1 }, {}, config, cursors)
     const bodyCursor = (both as { nextCursor?: string }).nextCursor
-    live(ctx, 'new-title', OTHER_CWD, 3, '[Design]')
+    await live(ctx, 'new-title', OTHER_CWD, 3, '[Design]')
     expect(await searchSessions(query, { query: '[design]', scope: 'both', limit: 1, cursor: bodyCursor }, {}, config, cursors)).toMatchObject({ status: 'failed', code: 'SESSION_QUERY_STALE_CURSOR' })
     expect(await searchSessions(query, { query: 'x', scope: 'unknown' as never }, {}, config, cursors)).toMatchObject({ status: 'failed', code: 'SESSION_QUERY_INVALID_QUERY' })
     query.readTitleSnapshots = async () => [{ sessionId: SessionId('title-one'), status: 'rejected', reason: new Error('title read failed') }]
@@ -557,7 +578,7 @@ describe('session discovery', () => {
 
   it('cancels instead of returning an empty page and releases observation leases', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'lease', HERE_CWD, 1)
+    const session = await live(ctx, 'lease', HERE_CWD, 1)
     say(session, 'kept')
     let releases = 0
     const original = query.observeSession.bind(query)
@@ -590,7 +611,7 @@ describe('session discovery', () => {
 
   it('reads the edited branch, keeps compaction history, and uses the host model projection', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'branch', HERE_CWD, 4)
+    const session = await live(ctx, 'branch', HERE_CWD, 4)
     const prompt = say(session, 'old prompt')
     const attempt = say(session, 'old attempt')
     const branch = {
@@ -633,7 +654,7 @@ describe('session discovery', () => {
 
   it('rejects a new branch revision when the raw prefix is unchanged, and keeps append growth on the captured cut', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'revise', HERE_CWD, 5)
+    const session = await live(ctx, 'revise', HERE_CWD, 5)
     const original = say(session, 'one'.repeat(400))
     const signal = new AbortController().signal
     let events: SessionEvent[] = [original]
@@ -670,7 +691,7 @@ describe('session discovery', () => {
 
   it('rejects an unchanged prefix when event metadata changes and refuses a branch log without selectors', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'meta', HERE_CWD, 6)
+    const session = await live(ctx, 'meta', HERE_CWD, 6)
     const original = say(session, 'one'.repeat(400))
     const signal = new AbortController().signal
     let events: SessionEvent[] = [original]
@@ -683,7 +704,7 @@ describe('session discovery', () => {
     expect(changed).toMatchObject({ status: 'failed', code: 'SESSION_QUERY_STALE_CURSOR' })
     expect(changed).not.toHaveProperty('items')
 
-    const bare = live(ctx, 'bare', HERE_CWD, 7)
+    const bare = await live(ctx, 'bare', HERE_CWD, 7)
     const prompt = say(bare, 'old prompt')
     const attempt = say(bare, 'old attempt')
     installFace(query, () => ({
@@ -698,7 +719,7 @@ describe('session discovery', () => {
 
   it('keeps the observation as this when the default transcript calls readModelSurface', async () => {
     const { ctx, query } = await mount()
-    const session = live(ctx, 'receiver', HERE_CWD, 8)
+    const session = await live(ctx, 'receiver', HERE_CWD, 8)
     const prompt = say(session, 'visible prompt')
     let calls = 0
     installFace(query, () => ({
@@ -729,8 +750,9 @@ describe('session discovery', () => {
     expect(calls).toBe(2)
   })
 
-  it('uses folded projected messages instead of original event data', () => {
-    const session = Session.create(SessionId('projected'))
+  it('uses folded projected messages instead of original event data', async () => {
+    const { ctx } = await mount()
+    const session = await unpublishedTestSession(ctx, { id: SessionId('projected') })
     const event = say(session, 'original data')
     const fold = foldSurface([event])
     const projectedMessages = new Map(fold.projectedMessages)
@@ -741,7 +763,7 @@ describe('session discovery', () => {
 
   it('registers the three tools and removes them on unload', async () => {
     const { ctx } = await mount()
-    const session = live(ctx, 'tool', HERE_CWD, 1)
+    const session = await live(ctx, 'tool', HERE_CWD, 1)
     say(session, 'tool text')
     const registered = new Map<string, { execute: (args: unknown, exec: unknown) => Promise<string> }>()
     ctx.provide('tools', {
@@ -764,7 +786,7 @@ describe('session discovery', () => {
     }
     const caller = callerFromExecution({ agent: { session } })
     if (caller.cwd !== HERE_CWD) throw new Error(`cwd ${caller.cwd}`)
-    const named = live(ctx, 'named-tool', OTHER_CWD, 2, '线程标题检索')
+    const named = await live(ctx, 'named-tool', OTHER_CWD, 2, '线程标题检索')
     say(named, '正文没有标题关键字')
     const titleSearch = JSON.parse(await registered.get('search_sessions')!.execute(
       { query: '线程标题', scope: 'title' }, { agent: { session } },
@@ -791,20 +813,33 @@ function installFace(query: ScanQuery, build: (observation: SessionObservation) 
 async function mount(cold: Map<string, ColdLog> = new Map()) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
+  new ColdMemorySessionDataService(ctx, cold)
+  await mountTestSessionStack(ctx)
   await ctx.plugin(MemoryPersistence, cold)
   await ctx.plugin(ScanQuery)
   return { ctx, query: ctx.sessionQuery as ScanQuery }
 }
 
-function live(ctx: Context, id: string, cwd: string, createdAt: number, title?: string): Session {
-  const session = ctx.sessions.create(SessionId(id), { meta: { cwd, createdAt } })
+async function live(ctx: Context, id: string, cwd: string, createdAt: number, title?: string): Promise<Session> {
+  const session = await liveTestSession(ctx, SessionId(id), { cwd, createdAt })
   if (title !== undefined) {
     ;(session.append as (type: string, data: unknown) => void)('session/title', {
       title, messageSeqs: [], source: { kind: 'user' },
     })
   }
   return session
+}
+
+async function forkLive(ctx: Context, parent: Session, id: SessionId): Promise<Session> {
+  const events = parent.snapshotEvents()
+  const boundary = events.at(-1)?.seq
+  if (boundary === undefined) throw new Error('fork fixture requires a parent event')
+  return liveTestSessionOptions(ctx, {
+    id,
+    meta: { ...parent.header.cwd === undefined ? {} : { cwd: parent.header.cwd }, isSeeded: true },
+    seed: buildForkSeed(events, boundary),
+    inheritedEventCount: SessionLogOffset(boundary + 1),
+  })
 }
 
 function say(session: Session, text: string) {
@@ -834,8 +869,10 @@ function okItems(page: { status: string; items?: Array<{ sessionId: string; snip
   return page.items
 }
 
-function detached(id: string, text: string): ColdLog {
-  const session = Session.create(SessionId(id))
+async function detached(id: string, text: string): Promise<ColdLog> {
+  const fixtureCtx = new Context()
+  contexts.push(fixtureCtx)
+  const session = await unpublishedTestSession(fixtureCtx, { id: SessionId(id) })
   say(session, text)
   return { header: session.header, events: [...session.snapshotEvents()], inheritedEventCount: session.inheritedEventCount }
 }
