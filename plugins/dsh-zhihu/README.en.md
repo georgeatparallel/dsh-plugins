@@ -59,7 +59,7 @@ Site search (`search`) also supports ordering and range filtering by vote count,
 
 Site search and web search return an empty list when nothing matches, along with the upstream explanation when provided.
 
-The routes `zhihu-deep-research`, `zhihu-observation`, and `zhihu-recent-briefing` load only in the Research or All scopes when the host provides a skills service. Without it, that insert stays inactive; `zhihu_study` and `zhihu_study_report` still register from the tools bundle in those two scopes, and the default Search scope does not register them.
+The routes `zhihu-deep-research`, `zhihu-observation`, and `zhihu-recent-briefing` load only in the Research or All scopes when the host provides a skills service. Without that service the insert stays inactive. `zhihu_study` and `zhihu_study_report` still register from the tools bundle only in the Research or All scopes; the default Search scope does not register them.
 
 ## Deep research, Zhihu observation, and 30-day briefing
 
