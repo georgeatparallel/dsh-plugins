@@ -8,15 +8,6 @@ Draws each tool call in the conversation as a Git-style trajectory. The call its
 
 ## Install
 
-This plugin is in local development and is not on npm yet. From the repository root, build the package with its client bundle, then install that directory:
-
-```sh
-pnpm --filter @klarkxy/dsh-tool-graph build
-dsh plugin --profile web add ./plugins/dsh-tool-graph
-```
-
-After it is published, install it by package name:
-
 ```sh
 dsh plugin --profile web add @klarkxy/dsh-tool-graph
 ```

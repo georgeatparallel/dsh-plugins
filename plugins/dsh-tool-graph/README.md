@@ -8,15 +8,6 @@
 
 ## 安装
 
-本插件目前处于本地开发阶段，尚未发布至 npm。请先在仓库根目录构建含客户端产物的完整包，再通过本地路径安装：
-
-```sh
-pnpm --filter @klarkxy/dsh-tool-graph build
-dsh plugin --profile web add ./plugins/dsh-tool-graph
-```
-
-正式发布后，可直接使用标准包名安装：
-
 ```sh
 dsh plugin --profile web add @klarkxy/dsh-tool-graph
 ```
