@@ -1,146 +1,73 @@
 import { describe, expect, it } from 'vitest'
-import { parallelGroups } from './model.ts'
-import { callText, indexBlocks, timedCallsFromRoot, type ToolBlock } from './project.ts'
-import { placementFor, type RootSnap } from './placement.ts'
+import { argsRecord, callText, changeStats, displayPath, projectRun, type ToolBlock } from './project.ts'
 
-function call(name: string, args: Record<string, unknown>): ToolBlock {
-  return { kind: 'tool-result', callId: name, call: { name, argsRaw: JSON.stringify(args) } }
+function call(name: string, args: Record<string, unknown>, extra: Partial<ToolBlock> = {}): ToolBlock {
+  return { kind: 'tool-result', call: { name, argsRaw: JSON.stringify(args) }, callTime: 1, time: 2, content: [], ...extra }
 }
 
-describe('tool record projection', () => {
-  it('reads start and result times and inherits a settled step from the chat location', () => {
-    const root: ToolBlock = {
-      kind: 'tool-result',
-      callId: 'root',
-      name: 'run_code',
-      call: { name: 'run_code', argsRaw: '{"command":"pytest"}' },
-      callTime: 100,
-      time: 400,
-      content: [{ type: 'text', text: 'ok' }],
-      subCalls: [
-        { kind: 'tool-result', callId: 'a', call: { name: 'read', argsRaw: '{"path":"a.py"}' }, callTime: 120, time: 180, content: [] },
-        { kind: 'tool-result', callId: 'b', call: { name: 'grep', argsRaw: '{"pattern":"batch"}' }, callTime: 130, time: 190, content: [] },
-      ],
+describe('run projection', () => {
+  it('uses identical ids in calls and blocks and keeps fallback ids unique across members', () => {
+    const first: ToolBlock = {
+      phase: 'start', name: 'read', time: 1,
+      subCalls: [{ phase: 'start', name: 'grep', time: 2 }],
     }
-    const calls = timedCallsFromRoot(root, { turn: 4, step: 2 })
-    expect(calls.map(call => [call.id, call.step, call.start, call.end])).toEqual([
-      ['root', 2, 100, 400],
-      ['a', 2, 120, 180],
-      ['b', 2, 130, 190],
+    const second: ToolBlock = { phase: 'start', name: 'read', time: 3 }
+    const projected = projectRun([
+      { key: 'a', root: first, location: { turn: 1, step: 1 } },
+      { key: 'b', root: second, location: { turn: 1, step: 1 } },
     ])
-    expect(parallelGroups(calls.filter(call => call.parentId === 'root'))).toHaveLength(1)
-    expect(callText(root.subCalls![0]!).summary).toBe('a.py')
-    expect(callText(root).summary).toBe('pytest')
-    expect(callText(root).resultText).toBe('ok')
+    expect(projected.calls.map(item => item.id)).toEqual(['a:call:0', 'a:call:1', 'b:call:0'])
+    expect([...projected.blocks.keys()]).toEqual(projected.calls.map(item => item.id))
+    expect(projected.calls.filter(item => item.parentId === null).map(item => item.order)).toEqual([0, 1])
   })
 
-  it('does not invent a parallel group when the call head left the window', () => {
-    const root: ToolBlock = {
-      kind: 'tool-result', callId: 'root', call: { name: 'run_code' }, callTime: null, time: 50,
-      subCalls: [
-        { kind: 'tool-result', callId: 'a', call: { name: 'read' }, callTime: null, time: 40 },
-        { phase: 'start', callId: 'b', name: 'grep', time: 10, turn: 1, step: 2 },
-      ],
+  it('shares duplicate call-id disambiguation across member roots', () => {
+    const projected = projectRun([
+      { key: 'a', root: { phase: 'start', callId: 'same', name: 'read', time: 1 }, location: {} },
+      { key: 'b', root: { phase: 'start', callId: 'same', name: 'grep', time: 2 }, location: {} },
+    ])
+    expect(projected.calls.map(item => item.id)).toEqual(['same', 'same#1'])
+    expect(projected.blocks.get('same#1')?.name).toBe('grep')
+  })
+})
+
+describe('row summaries and change stats', () => {
+  it('summarizes grep by pattern and relative path', () => {
+    const text = callText(call('grep', { pattern: 'needle', path: 'c:/Users/me/repo/src/a.js' }), { cwd: 'C:\\Users\\me\\repo' })
+    expect(text.summary).toBe('needle · src/a.js')
+    expect(displayPath('c:/Users/me/repo/src/a.js', 'C:\\Users\\me\\repo')).toBe('src/a.js')
+    expect(displayPath('D:/elsewhere/a.js', 'C:\\Users\\me\\repo')).toBe('D:/elsewhere/a.js')
+  })
+
+  it('falls back to argument text for string values in sealed argument views', () => {
+    const view = {
+      keys: () => ['path', 'count'],
+      value: (key: string) => key === 'count' ? 2 : undefined,
+      text: (key: string) => key === 'path' ? 'src/a.ts' : undefined,
     }
-    const calls = timedCallsFromRoot(root, { turn: 1, step: 2 })
-    expect(parallelGroups(calls.filter(call => call.parentId === 'root'))).toEqual([])
+    expect(argsRecord({ phase: 'start', name: 'read', time: 1, args: view })).toEqual({ path: 'src/a.ts', count: 2 })
   })
 
-  it('keeps duplicate and missing ids addressable and treats an error object as a failure', () => {
-    const root: ToolBlock = {
-      phase: 'start', callId: 'root', name: 'run_code', time: 1,
-      subCalls: [
-        { phase: 'start', name: 'read', time: 2 },
-        { phase: 'start', callId: 'same', name: 'grep', time: 3 },
-        { phase: 'start', callId: 'same', name: 'grep', time: 4 },
-        { kind: 'tool-result', callId: 'bad', call: { name: 'bash', argsRaw: 'x'.repeat(5000) }, callTime: 5, time: 6, error: { code: 'EXIT', reason: 'failed' } },
-      ],
-    }
-    const calls = timedCallsFromRoot(root)
-    expect(calls.map(call => call.id)).toEqual(['root', 'call:1', 'same', 'same#1', 'bad'])
-    expect(calls[4]?.error).toBe(true)
-    const blocks = indexBlocks(root)
-    expect(blocks.get('call:1')?.name).toBe('read')
-    expect(blocks.get('same#1')?.callId).toBe('same')
-    expect(callText(root.subCalls![3]!).argumentsText.length).toBe(4000)
-    expect(callText(root.subCalls![3]!).resultText).toContain('failed')
+  it('summarizes file and command tools by their kind-specific fields', () => {
+    expect(callText(call('read', { path: 'c:/Users/me/repo/src/a.js' }), { cwd: 'C:/Users/me/repo' }).summary).toBe('src/a.js')
+    expect(callText(call('glob', { pattern: '*.ts', path: 'c:/Users/me/repo/src' }), { cwd: 'C:/Users/me/repo' }).summary).toBe('*.ts · src')
+    expect(callText(call('bash', { command: 'pnpm test' })).summary).toBe('pnpm test')
+    expect(callText(call('web_search', { query: 'dsh plugins' })).summary).toBe('dsh plugins')
+    expect(callText(call('web_fetch', { url: 'https://example.com' })).summary).toBe('https://example.com')
+    expect(callText(call('apply_patch', { input: '*** Begin Patch\n*** Update File: src/a.ts\n@@\n-x\n+y\n*** Add File: src/b.ts\n+new\n*** End Patch' })).summary).toBe('src/a.ts · src/b.ts')
   })
 
-  it('fans adjacent overlapping root nodes and stops the braid at a reasoning row', () => {
-    const tool = (id: string, start: number): RootSnap['nodes'] extends { get(key: string): infer N } ? N : never => ({
-      kind: 'tool-call',
-      location: { kind: 'step', turn: { turn: 1 }, step: { step: 3 } },
-      data: { root: { phase: 'start', callId: id, name: 'read', time: start, turn: 1, step: 3 } },
-    })
-    const snap: RootSnap = {
-      order: ['a', 'b', 'think', 'c'],
-      nodes: {
-        get(key) {
-          if (key === 'a') return tool('a', 0)
-          if (key === 'b') return tool('b', 5)
-          if (key === 'think') return { kind: 'assistant-step' }
-          if (key === 'c') return tool('c', 6)
-          return undefined
-        },
-      },
-    }
-    expect(placementFor(snap, 'a')).toMatchObject({ lane: 1, batch: true, forkHere: true, continueDown: true, continueUp: false })
-    expect(placementFor(snap, 'b')).toMatchObject({ lane: 2, batch: true, joinHere: true, continueUp: true, continueDown: false })
-    expect(placementFor(snap, 'c')).toMatchObject({ lane: 0, batch: false, continueUp: false })
+  it('keeps a recorded title or description ahead of kind-specific fields', () => {
+    expect(callText(call('bash', { description: 'List files', command: 'ls' })).summary).toBe('List files')
+    expect(callText(call('read', { title: 'Open runner', path: 'execution.py' })).summary).toBe('Open runner')
+    expect(callText(call('subagent', { name: 'reviewer', description: 'Fix login' })).summary).toBe('reviewer · Fix login')
   })
 
-  it('prefers a recorded title or description over the command, path, or query', () => {
-    expect(callText(call('bash', { description: 'List files in the workspace', command: 'ls' })).summary).toBe('List files in the workspace')
-    expect(callText(call('bash', { title: 'Show the working tree', command: 'git status', description: 'longer note' })).summary).toBe('Show the working tree')
-    expect(callText(call('read', { description: 'Open the runner', path: 'execution.py' })).summary).toBe('Open the runner')
-    expect(callText(call('grep', { title: 'Find the batch id', pattern: 'batch', query: 'batch' })).summary).toBe('Find the batch id')
-    expect(callText(call('schedule_create', { title: 'Daily report', prompt: 'Summarize the inbox', target: 'this_session' })).summary).toBe('Daily report')
-    expect(callText(call('bash', { description: '  ', command: 'ls' })).summary).toBe('ls')
-    expect(callText(call('read', { path: 'a.py', files: [{ description: 'Deliverable' }] })).summary).toBe('a.py')
-  })
-
-  it('names a delegation with its agent name and task label', () => {
-    const named = call('subagent', {
-      name: 'reviewer',
-      description: 'Fix the login bug',
-      prompt: 'Investigate the login failure and patch it.',
-    })
-    expect(callText(named).summary).toBe('reviewer · Fix the login bug')
-    expect(callText(named).labeled).toBe(true)
-    const unnamed = call('subagent_fork', { description: 'Research rate limits', prompt: 'Find the documented limits.' })
-    expect(callText(unnamed).summary).toBe('Research rate limits')
-    const external = call('subagent_oar', { name: 'codex', description: 'Review the patch', prompt: 'Read the diff.' })
-    expect(callText(external).summary).toBe('codex · Review the patch')
-  })
-
-  it('keeps the command, path, or query when the call recorded no label', () => {
-    expect(callText(call('bash', { command: 'pytest -q' })).summary).toBe('pytest -q')
-    expect(callText(call('read', { path: 'a.py' })).summary).toBe('a.py')
-    expect(callText(call('grep', { pattern: 'batch' })).summary).toBe('batch')
-    expect(callText(call('web_search', { query: 'tool title' })).summary).toBe('tool title')
-    expect(callText(call('subagent', { name: 'reviewer', prompt: 'Investigate the login failure.' })).summary).toBe('Investigate the login failure.')
-    const fromArgs = callText({
-      phase: 'start',
-      name: 'bash',
-      args: {
-        keys: () => ['command', 'description'],
-        text: key => key === 'description' ? 'List files' : key === 'command' ? 'ls' : undefined,
-      },
-    })
-    expect(fromArgs.summary).toBe('List files')
-    expect(fromArgs.labeled).toBe(true)
-  })
-
-  it('braids a root that has a start time before its call id arrives', () => {
-    const tool = (time: number): RootSnap['nodes'] extends { get(key: string): infer Node } ? Node : never => ({
-      kind: 'tool-call',
-      location: { kind: 'step', turn: { turn: 1 }, step: { step: 1 } },
-      data: { root: { phase: 'start', name: 'read', time, turn: 1, step: 1 } },
-    })
-    const snap: RootSnap = {
-      order: ['a', 'b'],
-      nodes: { get: key => key === 'a' ? tool(0) : key === 'b' ? tool(1) : undefined },
-    }
-    expect(placementFor(snap, 'a')).toMatchObject({ lane: 1, batch: true })
+  it('counts edit, write, and apply-patch changes', () => {
+    expect(changeStats(call('edit', { old_string: 'a\nb', new_string: 'a\nc\nd' }))).toEqual({ added: 3, removed: 2 })
+    expect(changeStats(call('write', { content: 'a\nb\nc' }))).toEqual({ added: 3, removed: 0 })
+    expect(changeStats(call('write', { content: 'report\n' }))).toEqual({ added: 1, removed: 0 })
+    expect(changeStats(call('apply_patch', { patch: '--- a/x\n+++ b/x\n@@\n-old\n+new\n+more' }))).toEqual({ added: 2, removed: 1 })
+    expect(changeStats(call('apply_patch', { input: '*** Begin Patch\n*** Update File: x\n@@\n-old\n+new\n*** End Patch' }))).toEqual({ added: 1, removed: 1 })
   })
 })

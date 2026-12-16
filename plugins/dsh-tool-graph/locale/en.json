@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Tool trajectory",
-    "description": "Draw conversation tool calls as a Git-style trajectory, with parallel calls on side lanes and subtasks merging back."
+    "description": "Draws each contiguous run of tool calls as one Git-style trajectory, with parallel calls on side lanes, readable details, and a prompt nudge to batch independent calls."
   }
 }

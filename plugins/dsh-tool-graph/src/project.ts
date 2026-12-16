@@ -36,15 +36,15 @@ export interface CallLocation {
   readonly step?: number
 }
 
-/**
- * Human labels the host already stores on the call arguments.
- * `bash` and `pwsh` require `description` as the one-line UI sentence.
- * `subagent` requires `description` for display and may also record `name`.
- * `schedule_create` records the task sentence in `title`.
- * Command, path, query, and prompt stay the fallback when neither label is present.
- */
+export interface ProjectRunMember {
+  readonly key: string
+  readonly root: ToolBlock
+  readonly location: CallLocation
+}
+
 const LABEL_KEYS = ['title', 'description'] as const
 const SUMMARY_KEYS = ['command', 'cmd', 'path', 'file_path', 'filePath', 'file', 'pattern', 'query', 'url', 'description', 'prompt', 'title', 'target']
+const PATH_KEYS = ['path', 'file_path', 'filePath', 'file'] as const
 const TEXT_LIMIT = 4000
 
 function assignId(block: ToolBlock, fallback: string, seen: Map<string, number>): string {
@@ -58,6 +58,14 @@ function failed(block: ToolBlock): boolean {
   return block.isError === true || (block.error != null && typeof block.error === 'object')
 }
 
+export function callFailed(block: ToolBlock): boolean {
+  return failed(block)
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
 function toTimed(
   block: ToolBlock,
   id: string,
@@ -67,44 +75,36 @@ function toTimed(
   located: CallLocation,
 ): TimedCall {
   const settled = block.kind === 'tool-result'
-  const name = (settled ? block.call?.name || block.name : block.name) || ''
+  const name = toolNameOf(block)
   const turn = finite(block.turn) ?? parent?.turn ?? finite(located.turn) ?? 0
   const step = finite(block.step) ?? parent?.step ?? finite(located.step) ?? 0
   const start = settled ? finite(block.callTime) : finite(block.time)
   const end = settled ? finite(block.time) : null
-  return {
-    id,
-    name,
-    turn,
-    step,
-    start: start ?? null,
-    end: end ?? null,
-    parentId,
-    order,
-    error: failed(block),
-  }
+  return { id, name, turn, step, start: start ?? null, end: end ?? null, parentId, order, error: failed(block) }
 }
 
-/** The root call only. Sibling placement does not need the nested tree. */
-export function rootTimedCall(root: ToolBlock, located: CallLocation = {}): TimedCall {
-  return toTimed(root, assignId(root, 'call:0', new Map()), null, 0, null, located)
-}
-
-export function timedCallsFromRoot(root: ToolBlock, located: CallLocation = {}): TimedCall[] {
-  const out: TimedCall[] = []
+/**
+ * Project every member of one chat-node run in a single walk. Timed calls and
+ * the id-to-block index share one `seen` table, so a row id always opens the
+ * exact block it was laid out from, including duplicate or missing call ids.
+ */
+export function projectRun(members: readonly ProjectRunMember[]): { calls: TimedCall[]; blocks: Map<string, ToolBlock> } {
+  const calls: TimedCall[] = []
+  const blocks = new Map<string, ToolBlock>()
   const seen = new Map<string, number>()
-  const walk = (block: ToolBlock, parent: CallLocation | null, order: number, parentId: string | null) => {
-    const id = assignId(block, `call:${out.length}`, seen)
-    const call = toTimed(block, id, parent, order, parentId, located)
-    out.push(call)
-    block.subCalls?.forEach((child, index) => walk(child, { turn: call.turn, step: call.step }, index, id))
+  for (const [memberIndex, member] of members.entries()) {
+    let ordinal = 0
+    const walk = (block: ToolBlock, parent: CallLocation | null, order: number, parentId: string | null) => {
+      const id = assignId(block, `${member.key}:call:${ordinal}`, seen)
+      ordinal += 1
+      const call = toTimed(block, id, parent, parentId === null ? memberIndex : order, parentId, member.location)
+      calls.push(call)
+      blocks.set(id, block)
+      block.subCalls?.forEach((child, index) => walk(child, { turn: call.turn, step: call.step }, index, id))
+    }
+    walk(member.root, null, memberIndex, null)
   }
-  walk(root, null, 0, null)
-  return out
-}
-
-function finite(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+  return { calls, blocks }
 }
 
 export interface CallText {
@@ -113,74 +113,146 @@ export interface CallText {
   readonly labeled: boolean
   readonly argumentsText: string
   readonly resultText: string
+  readonly errorText: string
 }
 
-export function callText(block: ToolBlock): CallText {
+export interface CallTextOptions {
+  readonly cwd?: string
+}
+
+export function callText(block: ToolBlock, options: CallTextOptions = {}): CallText {
   const raw = argsRawOf(block)
   const parsed = parseObject(raw)
-  const picked = summaryOf(raw, parsed, block.args)
+  const picked = summaryOf(raw, parsed, block, options.cwd)
   const agent = picked.labeled && delegation(toolNameOf(block))
     ? agentName(parsed, block.args)
     : ''
   const summary = oneLine(agent && agent !== picked.text ? `${agent} · ${picked.text}` : picked.text, 120)
-  const result = resultOf(block)
-  const failure = failed(block) ? (block.error?.reason || block.error?.code || '') : ''
-  const resultText = cap([failure, result].filter(part => part !== '').join('\n'))
-  return { summary, labeled: picked.labeled, argumentsText: cap(raw), resultText }
-}
-
-export function indexBlocks(root: ToolBlock): Map<string, ToolBlock> {
-  const map = new Map<string, ToolBlock>()
-  const seen = new Map<string, number>()
-  let ordinal = 0
-  const visit = (block: ToolBlock) => {
-    const id = assignId(block, `call:${ordinal}`, seen)
-    ordinal += 1
-    map.set(id, block)
-    for (const child of block.subCalls ?? []) visit(child)
+  return {
+    summary,
+    labeled: picked.labeled,
+    argumentsText: cap(raw),
+    resultText: cap(prettyResult(resultOf(block))),
+    errorText: failed(block) ? (block.error?.reason || block.error?.code || '') : '',
   }
-  visit(root)
-  return map
 }
 
 function cap(value: string): string {
   return value.length <= TEXT_LIMIT ? value : `${value.slice(0, TEXT_LIMIT - 1)}…`
 }
 
-function argsRawOf(block: ToolBlock): string {
+export function argsRawOf(block: ToolBlock): string {
   if (block.kind === 'tool-result') return block.call?.argsRaw ?? ''
   if (typeof block.argsRaw === 'string') return block.argsRaw
   return ''
 }
 
+export function parseObject(raw: string): Record<string, unknown> | undefined {
+  if (!raw) return undefined
+  try {
+    const value = JSON.parse(raw) as unknown
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+  return undefined
+}
+
+export function argsRecord(block: ToolBlock): Record<string, unknown> | undefined {
+  const parsed = parseObject(argsRawOf(block))
+  if (parsed) return parsed
+  const view = block.args
+  if (!view || typeof view.keys !== 'function') return undefined
+  const record: Record<string, unknown> = {}
+  for (const key of view.keys()) {
+    const value = typeof view.value === 'function' ? view.value(key) : undefined
+    if (value !== undefined) record[key] = value
+    else if (typeof view.text === 'function') record[key] = view.text(key)
+  }
+  return Object.keys(record).length === 0 ? undefined : record
+}
+
+export function toolNameOf(block: ToolBlock): string {
+  const settled = block.kind === 'tool-result'
+  return (settled ? block.call?.name || block.name : block.name) || ''
+}
+
 function summaryOf(
   raw: string,
   parsed: Record<string, unknown> | undefined,
-  args: ToolArgsView | undefined,
+  block: ToolBlock,
+  cwd: string | undefined,
 ): { text: string; labeled: boolean } {
-  const label = firstLabel(parsed) || labelFromArgs(args)
+  const label = firstLabel(parsed) || labelFromArgs(block.args)
   if (label) return { text: label, labeled: true }
+  const args = argsRecord(block) ?? parsed
+  const name = toolNameOf(block)
+  if (args) {
+    const path = displayPath(firstString(args, PATH_KEYS), cwd)
+    if ((name === 'grep' || name === 'glob') && typeof args.pattern === 'string' && args.pattern.trim()) {
+      return { text: path ? `${args.pattern} · ${path}` : args.pattern, labeled: false }
+    }
+    if (['read', 'read_image', 'edit', 'write', 'apply_patch'].includes(name) && path) {
+      return { text: path, labeled: false }
+    }
+    if (name === 'apply_patch') {
+      const targets = patchTargets(patchText(args), cwd)
+      if (targets.length > 0) return { text: targets.join(' · '), labeled: false }
+    }
+    if (['bash', 'pwsh', 'run_code'].includes(name)) {
+      const command = firstString(args, ['command', 'cmd'] as const)
+      if (command) return { text: command, labeled: false }
+    }
+    if (name === 'web_search' && typeof args.query === 'string' && args.query.trim()) return { text: args.query, labeled: false }
+    if (name === 'web_fetch' && typeof args.url === 'string' && args.url.trim()) return { text: args.url, labeled: false }
+  }
   const fromRaw = firstField(parsed)
-  if (fromRaw) return { text: fromRaw, labeled: false }
-  if (!args || typeof args.text !== 'function' || typeof args.keys !== 'function') {
+  if (fromRaw) return { text: relativizeSummaryPath(fromRaw, parsed, cwd), labeled: false }
+  if (!block.args || typeof block.args.text !== 'function' || typeof block.args.keys !== 'function') {
     return { text: raw, labeled: false }
   }
-  const keys = args.keys()
+  const keys = block.args.keys()
   for (const key of SUMMARY_KEYS) {
     if (!keys.includes(key)) continue
-    const text = args.text(key)
-    if (text) return { text, labeled: false }
+    const text = block.args.text(key)
+    if (text) return { text: (PATH_KEYS as readonly string[]).includes(key) ? displayPath(text, cwd) : text, labeled: false }
   }
   for (const key of keys) {
-    const text = args.text(key)
+    const text = block.args.text(key)
     if (text) return { text, labeled: false }
   }
   return { text: '', labeled: false }
 }
 
-function toolNameOf(block: ToolBlock): string {
-  const settled = block.kind === 'tool-result'
-  return (settled ? block.call?.name || block.name : block.name) || ''
+function relativizeSummaryPath(text: string, parsed: Record<string, unknown> | undefined, cwd: string | undefined): string {
+  if (!parsed) return text
+  for (const key of PATH_KEYS) if (parsed[key] === text) return displayPath(text, cwd)
+  return text
+}
+
+function firstString(value: Record<string, unknown>, keys: readonly string[]): string {
+  for (const key of keys) {
+    const field = value[key]
+    if (typeof field === 'string' && field.trim() !== '') return field.trim()
+  }
+  return ''
+}
+
+/** Show a path relative to cwd when it sits underneath it. Windows drive paths compare case-insensitively. */
+export function displayPath(path: string, cwd?: string): string {
+  if (!path || !cwd) return path
+  const windows = /^[A-Za-z]:[\\/]/.test(cwd)
+  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '')
+  let base = normalize(cwd)
+  let target = normalize(path)
+  if (windows) {
+    base = base.toLowerCase()
+    target = target.toLowerCase()
+  }
+  if (target === base) return '.'
+  const prefix = `${base}/`
+  if (!target.startsWith(prefix)) return path
+  return normalize(path).slice(prefix.length)
 }
 
 /** Subagent rows, plus the external-agent tool that records the same `name` and `description`. */
@@ -221,17 +293,6 @@ function stringField(value: Record<string, unknown> | undefined, key: string): s
   return typeof field === 'string' ? field.trim() : ''
 }
 
-function parseObject(raw: string): Record<string, unknown> | undefined {
-  if (!raw) return undefined
-  try {
-    const value = JSON.parse(raw) as unknown
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
-  } catch {
-    return undefined
-  }
-  return undefined
-}
-
 function firstField(value: Record<string, unknown> | undefined): string {
   if (!value) return ''
   for (const key of SUMMARY_KEYS) {
@@ -242,14 +303,88 @@ function firstField(value: Record<string, unknown> | undefined): string {
   return ''
 }
 
-function resultOf(block: ToolBlock): string {
+export function resultOf(block: ToolBlock): string {
   if (!Array.isArray(block.content)) return ''
   const parts: string[] = []
   for (const item of block.content) {
     if (typeof item === 'string') parts.push(item)
     else if (item && typeof item === 'object' && 'text' in item && typeof item.text === 'string') parts.push(item.text)
   }
-  return parts.join('\n').slice(0, 4000)
+  return cap(parts.join('\n'))
+}
+
+export function prettyResult(text: string): string {
+  try {
+    const value = JSON.parse(text) as unknown
+    if (value && typeof value === 'object') return JSON.stringify(value, null, 2)
+  } catch {
+    // Plain text stays plain.
+  }
+  return text
+}
+
+function lineCount(value: unknown): number {
+  if (typeof value !== 'string' || value.length === 0) return 0
+  const lines = value.split(/\r?\n/)
+  if (lines.at(-1) === '') lines.pop()
+  return lines.length
+}
+
+export interface ChangeStats {
+  readonly added: number
+  readonly removed: number
+}
+
+function patchText(args: Record<string, unknown>): string {
+  return typeof args.patch === 'string' ? args.patch
+    : typeof args.content === 'string' ? args.content
+      : typeof args.input === 'string' ? args.input
+        : ''
+}
+
+function patchTargets(patch: string, cwd: string | undefined): string[] {
+  const targets: string[] = []
+  let updateIndex = -1
+  for (const line of patch.split(/\r?\n/)) {
+    const match = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/.exec(line)
+    if (match) {
+      targets.push(displayPath(match[1].trim(), cwd))
+      updateIndex = line.startsWith('*** Update File:') ? targets.length - 1 : -1
+    } else if (updateIndex >= 0 && line.startsWith('*** Move to:')) {
+      targets[updateIndex] = `${targets[updateIndex]} → ${displayPath(line.slice('*** Move to:'.length).trim(), cwd)}`
+      updateIndex = -1
+    }
+  }
+  return targets
+}
+
+/** Small edit statistics shown on the row; zero sides are omitted by the renderer. */
+export function changeStats(block: ToolBlock): ChangeStats | undefined {
+  const name = toolNameOf(block)
+  const args = argsRecord(block)
+  if (!args) return undefined
+  if (name === 'edit') {
+    const added = lineCount(args.new_string ?? args.newString)
+    const removed = lineCount(args.old_string ?? args.oldString)
+    return added || removed ? { added, removed } : undefined
+  }
+  if (name === 'write') {
+    const added = lineCount(args.content)
+    return added ? { added, removed: 0 } : undefined
+  }
+  if (name === 'apply_patch') {
+    const patch = patchText(args)
+    if (!patch) return undefined
+    let added = 0
+    let removed = 0
+    for (const line of patch.split(/\r?\n/)) {
+      if (line.startsWith('+++') || line.startsWith('---')) continue
+      if (line.startsWith('+')) added++
+      else if (line.startsWith('-')) removed++
+    }
+    return added || removed ? { added, removed } : undefined
+  }
+  return undefined
 }
 
 function oneLine(value: string, max: number): string {

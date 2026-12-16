@@ -1,7 +1,7 @@
 {
   "name": "@klarkxy/dsh-tool-graph",
   "version": "0.1.0",
-  "description": "Show each conversation tool call as a git-style trajectory of that call and the calls nested inside it.",
+  "description": "Draw contiguous conversation tool calls as a git-style trajectory with parallel branches and readable details.",
   "icon": "./icon.svg",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -63,13 +63,18 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "@types/react": "~19.3",
-    "@types/react-dom": "~19.3"
+    "@types/react-dom": "~19.3",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": ">=4.0.4"
+    "@deepseek-ai/cordis": ">=4.0.4",
+    "@deepseek-ai/dsh-system-prompt": ">=0.2.2-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-system-prompt": {
       "optional": true
     }
   },

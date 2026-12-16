@@ -1,5 +1,5 @@
 /**
- * Git-trajectory layout for one tool-call node.
+ * Git-trajectory layout for one contiguous run of tool-call nodes.
  *
  * DeepSeek Harness records a call's turn, step, start time, and result time.
  * It does not record a batch id, so calls that share a step and whose
@@ -55,10 +55,7 @@ export function intervalOf(call: TimedCall): readonly [number, number] | null {
   return [call.start, Math.max(call.end, call.start)]
 }
 
-/**
- * Same step and overlapping half-open ranges. Touching endpoints (one call
- * ends at the instant the next starts) stay serial.
- */
+/** Same turn, same step, and overlapping half-open ranges. Touching endpoints stay serial. */
 export function callsOverlap(left: TimedCall, right: TimedCall): boolean {
   // A new turn numbers steps from 1 again. An unfinished call must not braid
   // with the next turn's step 1 just because the step numbers match.
@@ -71,8 +68,7 @@ export function callsOverlap(left: TimedCall, right: TimedCall): boolean {
 
 /** Overlap components of size 2 or more, members in input order. */
 export function parallelGroups(calls: readonly TimedCall[]): TimedCall[][] {
-  return components(calls)
-    .filter(group => group.length >= 2)
+  return components(calls).filter(group => group.length >= 2)
 }
 
 function components(calls: readonly TimedCall[]): TimedCall[][] {
@@ -121,8 +117,8 @@ export interface SiblingSegment {
 /**
  * Sibling calls in dispatch order. An overlap component fans out only when its
  * members sit next to each other; a non-member between them would force the
- * braid to jump, so those calls stay on the trunk instead. A lone subagent
- * still leaves the trunk. A call with no start time stays serial.
+ * braid to jump, so those calls stay on the trunk instead. A lone nested
+ * subagent still leaves the trunk. A call with no start time stays serial.
  */
 export function siblingSegments(children: readonly TimedCall[]): SiblingSegment[] {
   const consumed = new Set<string>()
@@ -186,8 +182,10 @@ export function childrenIndex(calls: readonly TimedCall[]): (id: string) => read
 }
 
 /**
- * Lay out one or more roots. `rootLane` shifts the whole tree so a root that
- * is itself a sibling parallel call can sit on a side lane.
+ * Lay out the roots of one contiguous run. Roots are treated as siblings:
+ * overlapping same-step neighbours fan onto side lanes, while serial roots and
+ * roots from another step share the trunk. Nested lone subagents still take a
+ * side lane; a top-level subagent root does not.
  */
 export function layoutTree(
   roots: readonly TimedCall[],
@@ -213,8 +211,13 @@ export function layoutTree(
       fork: false,
       join: false,
     })
-    for (const segment of siblingSegments(childrenOf(call.id))) {
-      if (segment.kind === 'serial') {
+    emitSegments(childrenOf(call.id), lane, floor, true)
+  }
+
+  const emitSegments = (calls: readonly TimedCall[], lane: number, floor: number, nested: boolean) => {
+    for (const segment of siblingSegments(calls)) {
+      const kind = !nested && segment.kind === 'subagent' ? 'serial' : segment.kind
+      if (kind === 'serial') {
         for (const child of segment.members) emit(child, lane, lane, floor)
         continue
       }
@@ -227,14 +230,13 @@ export function layoutTree(
         cursor = maxLane + 1
       }
       const joinRow = rows.length - 1
-      const batchId = `b:${call.id}:${segment.members[0]!.id}`
-      const forkRow = startRow > 0 ? startRow - 1 : 0
+      const batchId = `b:${segment.members[0]!.id}`
       batches.push({
         id: batchId,
         parentLane: lane,
         lanes: memberLanes,
         memberIds: segment.members.map(member => member.id),
-        forkRow,
+        forkRow: startRow > 0 ? startRow - 1 : 0,
         joinRow,
         landRow: startRow,
       })
@@ -250,7 +252,7 @@ export function layoutTree(
     }
   }
 
-  for (const root of roots) emit(root, rootLane, rootLane, laneFloor)
+  emitSegments(roots, rootLane, laneFloor, false)
   return { rows, batches, laneCount: rows.length === 0 ? 1 : maxLane + 1 }
 }
 
@@ -291,59 +293,4 @@ export function contiguousOverlap(membersInOrder: readonly TimedCall[], selfId: 
     }
   }
   return seen ? membersInOrder.filter(member => ids.has(member.id)) : [self]
-}
-
-export interface RootPlacement {
-  readonly lane: number
-  readonly laneCount: number
-  readonly batch: boolean
-  /** Lanes drawn through this row so adjacent tool rows share one rail. */
-  readonly throughLanes: readonly number[]
-  /** Side lanes whose root call is still running, so the rail does not merge them. */
-  readonly liveLanes: readonly number[]
-  readonly forkHere: boolean
-  readonly joinHere: boolean
-  readonly continueUp: boolean
-  readonly continueDown: boolean
-}
-
-export const SOLO_PLACEMENT: RootPlacement = {
-  lane: 0,
-  laneCount: 1,
-  batch: false,
-  throughLanes: [0],
-  liveLanes: [],
-  forkHere: false,
-  joinHere: false,
-  continueUp: false,
-  continueDown: false,
-}
-
-/**
- * Place contiguous root calls that overlap in the same step on side lanes.
- * The first lane (0) stays the trunk they leave and rejoin. A run of one
- * stays on the trunk.
- */
-export function placeContiguousRoots(
-  members: readonly TimedCall[],
-  selfId: string,
-  edges: { readonly continueUp: boolean; readonly continueDown: boolean },
-): RootPlacement {
-  if (members.length < 2) {
-    return { ...SOLO_PLACEMENT, continueUp: edges.continueUp, continueDown: edges.continueDown }
-  }
-  const index = members.findIndex(member => member.id === selfId)
-  if (index < 0) return { ...SOLO_PLACEMENT, continueUp: edges.continueUp, continueDown: edges.continueDown }
-  const throughLanes = [0, ...members.map((_, lane) => lane + 1)]
-  return {
-    lane: index + 1,
-    laneCount: members.length + 1,
-    batch: true,
-    throughLanes,
-    liveLanes: members.flatMap((member, memberIndex) => member.end === null ? [memberIndex + 1] : []),
-    forkHere: index === 0,
-    joinHere: index === members.length - 1,
-    continueUp: edges.continueUp,
-    continueDown: edges.continueDown,
-  }
 }

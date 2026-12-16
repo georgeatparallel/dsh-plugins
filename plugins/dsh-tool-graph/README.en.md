@@ -4,7 +4,9 @@
 
 [简体中文](README.md) / English
 
-Draws each tool call in the conversation as a Git-style trajectory. The call itself stays on the trunk. Nested calls whose times overlap bend onto colored side lanes and curve back when they finish. A subtask takes a side lane of its own and merges with a double ring. The trajectory can collapse. A long one grows a thin minimap on the right.
+Draws each contiguous run of tool calls in the conversation as one Git-style trajectory. Calls in the same step whose times overlap bend onto colored side lanes with a `Parallel ×N` badge, then merge back when they finish. A subtask has a double ring, and calls inside it can branch again. Open a row for readable details: commands and output, edit diffs, search parameters, file content, or a subtask prompt.
+
+The plugin also adds a short system-prompt section asking the model to send independent tool calls in the same response. Reading several files, running independent searches, inspecting different locations, or starting independent subtasks can therefore appear as real parallel branches more often.
 
 ## Install
 
@@ -16,14 +18,14 @@ Replace `web` with your profile name, then restart that profile or reload the pa
 
 ## Use
 
-Once the plugin is enabled, the conversation's tool-call tree is this trajectory. The summary at the top collapses and expands it. A row opens the arguments and result that were recorded for that call.
+Once the plugin is enabled, the conversation's tool-call tree is this trajectory. Adjacent top-level tool calls form one graph. A reasoning row or anything else between them ends that graph, and the next run starts a new one.
 
-A row's summary prefers a title or description already recorded on that call. Bash and PowerShell record a short description for the UI, a scheduled task records a title, and a subtask records a task description. When the top call has that sentence, the summary line leads with it and then the call counts. A subtask that also recorded a name shows the name and the task sentence together. A call with neither a title nor a description still shows its command, path, or query.
+A row shows an action, a summary, and, when they apply, change counts, a parallel badge, or a running/failed state. The summary prefers a title or description already recorded on the call. Without one, it shows the path, command, search pattern, query, or URL according to the tool. Paths under the workspace are shown relative to it.
 
-A side lane means those nested calls overlapped in time. The host stores a start and a finish, not a batch id, so calls in the same step that overlap are drawn as parallel. A call that is still running has no finish time, keeps its lane, and the line shimmers slightly.
+Click a row to open its details and click again to close them. Long output first shows 12 lines and can be expanded.
 
 ## Limits
 
-- **Display only.** It does not change how tools run. DeepSeek Harness already runs tools in parallel.
-- **One trajectory is one top-level tool call**, plus the calls nested inside it. Top-level calls that ran side by side are still separate rows in the conversation. When those rows sit against each other, the vertical line continues from the bottom of one into the top of the next, and overlapping rows take different side lanes. A reasoning row or anything else between them breaks the line, and each row returns to the trunk.
-- **The original tool cards are not kept.** Diffs, terminals, and the views other plugins draw inside a tool card do not appear on this trajectory. A row shows the call name, a one-line summary, and, when opened, the argument and result text.
+- **The original tool cards are not kept.** Terminals and the views other plugins draw inside a tool card do not appear on this trajectory; edit diffs are drawn by this plugin from the recorded arguments.
+- **Parallelism is inferred from time.** The host stores start and finish times, not a batch id, so overlapping calls in the same step are drawn as parallel. A running call has no finish time and keeps its lane open.
+- **It does not change tool execution.** The prompt section only asks the model to send independent calls together; DeepSeek Harness still decides how calls run.
