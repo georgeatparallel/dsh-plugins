@@ -345,10 +345,15 @@
     },
     {
       "name": "@klarkxy/dsh-tool-graph",
-      "state": "testing",
+      "state": "published",
       "reason": {
-        "zh": "已进入首次发布流程；首次发布需显式选择。",
-        "en": "Entered the first-release process; first publication requires explicit selection."
+        "zh": "已有 npm 发布记录；后续版本按正常更新流程维护。",
+        "en": "Published on npm; subsequent versions follow the normal update workflow."
+      },
+      "publication": {
+        "version": "0.1.0",
+        "publishedAt": "2026-12-16T10:26:00.675Z",
+        "integrity": "sha512-A0qi/n/fOZKABvOIHYz0pS/svJVHkElXTyEFrIlISF244X+VTJcBgtobC23XZ3bmWJArZqzFomBBQZ3xtZTobg=="
       }
     },
     {

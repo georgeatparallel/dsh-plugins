@@ -54,7 +54,7 @@ https://raw.githubusercontent.com/klarkxy/dsh-plugins/main/index.json
 | [@klarkxy/dsh-quick-review](plugins/dsh-quick-review/README.md) | 测试中 (`testing`) | 只读评审会话与侧边栏标签页已完成首次发布验收；首次 npm 发布走手动 first_release 流程。 |
 | [@klarkxy/dsh-shortcuts](plugins/dsh-shortcuts/README.md) | 草稿 (`draft`) | 新增快捷键管理与可扩展命令面板，待完成首次发布验收。 |
 | [@klarkxy/dsh-sidebar-layout](plugins/dsh-sidebar-layout/README.md) | 已发布 (`published`) | 已有 npm 发布记录；后续版本按正常更新流程维护。 |
-| [@klarkxy/dsh-tool-graph](plugins/dsh-tool-graph/README.md) | 测试中 (`testing`) | 已进入首次发布流程；首次发布需显式选择。 |
+| [@klarkxy/dsh-tool-graph](plugins/dsh-tool-graph/README.md) | 已发布 (`published`) | 已有 npm 发布记录；后续版本按正常更新流程维护。 |
 <!-- plugin-release-states:end -->
 
 ## 下载量
