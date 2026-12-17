@@ -11,7 +11,7 @@ import { JinaFirstFetchProvider } from './jina-fetch.ts'
 import { SEARCH_ENGINE_ID, SearchEngineProvider } from './search-engine.ts'
 import { BochaSearchProvider, BraveSearchProvider, ExaSearchProvider, FirecrawlSearchProvider, LinkupSearchProvider, PerplexitySearchProvider, YouSearchProvider, SerperSearchProvider, ZhipuSearchProvider } from './rest-search.ts'
 import { FirecrawlFetchProvider } from './firecrawl-fetch.ts'
-import { ParallelSearchProvider } from './parallel.ts'
+import { PARALLEL_SEARCH_ID, ParallelSearchProvider } from './parallel.ts'
 import { TavilySearchProvider } from './tavily.ts'
 import { registerNativeSearch, registerNativeFetch, type ProviderConfiguration } from './native-providers.ts'
 import { hasWebProvider, type WebRegistry } from './web-registry.ts'
@@ -52,11 +52,10 @@ export function registerBuiltins(web: WebRegistry, configuration: ProviderConfig
       id: SEARCH_ENGINE_ID, label: 'DuckDuckGo', billing: 'none',
       description: '无需注册。免配置搜索后端。',
     }, () => new SearchEngineProvider())
-    const parallel = new ParallelSearchProvider()
     registerSearch({
-      id: parallel.id, label: 'Parallel (MCP)', billing: 'none',
+      id: PARALLEL_SEARCH_ID, label: 'Parallel (MCP)', billing: 'none',
       description: '将查询发送到 Parallel Search，无需 API Key。',
-    }, () => parallel)
+    }, () => new ParallelSearchProvider())
     registerSearch({
       id: 'deepseek-managed', legacyId: 'deepseek-official', label: 'DeepSeek 搜索',
       description: '通过 DeepSeek 模型触发服务端搜索，免按次搜索费，仅计模型 Token。',

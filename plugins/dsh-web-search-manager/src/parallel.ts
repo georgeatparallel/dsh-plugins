@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { WebError, type WebSearchProvider, type WebSearchRequest, type WebSearchResult, type WebSearchSource } from '@deepseek-ai/dsh-web'
 import { createParser } from 'eventsource-parser'
@@ -7,6 +6,7 @@ import { HttpStatusError } from './provider-error.ts'
 
 const version = createRequire(import.meta.url)('../package.json').version
 const REQUEST_ID = 1
+export const PARALLEL_SEARCH_ID = 'parallel-keyless'
 
 async function readReply(response: Response, signal?: AbortSignal) {
   if (response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'text/event-stream') {
@@ -18,8 +18,10 @@ async function readReply(response: Response, signal?: AbortSignal) {
   const parser = createParser({
     onEvent({ data }) {
       if (reply || !data) return
-      const message = record(JSON.parse(data))
-      if (message?.id === REQUEST_ID) reply = message
+      try {
+        const message = record(JSON.parse(data))
+        if (message?.id === REQUEST_ID) reply = message
+      } catch { /* keepalives and status frames are not JSON-RPC */ }
     },
   })
   const decoder = new TextDecoder()
@@ -73,8 +75,7 @@ function mapResults(rows: unknown[], count: number): WebSearchResult {
 
 export class ParallelSearchProvider implements WebSearchProvider {
   // The standalone plugin owns "parallel" and can use a billed account.
-  readonly id = 'parallel-keyless'
-  private readonly sessionId = randomUUID()
+  readonly id = PARALLEL_SEARCH_ID
   available(): boolean { return true }
 
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
@@ -92,7 +93,8 @@ export class ParallelSearchProvider implements WebSearchProvider {
         },
         body: JSON.stringify({
           jsonrpc: '2.0', id: REQUEST_ID, method: 'tools/call',
-          params: { name: 'web_search', arguments: { objective: query, search_queries: [query], session_id: this.sessionId } },
+          // No session_id: searches stay anonymous and uncorrelated across queries.
+          params: { name: 'web_search', arguments: { objective: query, search_queries: [query] } },
         }),
       })
       if (!response.ok) {

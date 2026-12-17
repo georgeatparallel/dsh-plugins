@@ -32,17 +32,18 @@ it('sends only a keyless MCP search and applies limits after URL validation and 
   })
   expect(JSON.parse(String(init.body))).toEqual({
     jsonrpc: '2.0', id: 1, method: 'tools/call',
-    params: { name: 'web_search', arguments: { objective: query, search_queries: [query], session_id: expect.any(String) } },
+    // No session_id keeps searches anonymous and uncorrelated.
+    params: { name: 'web_search', arguments: { objective: query, search_queries: [query] } },
   })
 })
 
-it('skips SSE notifications and closes the stream after the matching multiline text reply', async () => {
+it('skips non-JSON frames and SSE notifications, and closes the stream after the matching multiline text reply', async () => {
   const content = [{ type: 'text', text: 'note' }, { type: 'text', text: JSON.stringify({ results: [page] }) }]
   const cancel = vi.fn()
   const stream = new ReadableStream({
     start(controller) {
       const data = JSON.stringify(envelope({ content })).replace(',"id"', ',\r\ndata: "id"')
-      for (const part of ['data: {"method":"progress"}\n\ndata: {"id":2}\n\nda', 'ta: ' + data + '\r\n\r\n']) {
+      for (const part of ['event: ping\ndata: keepalive\n\ndata: {"method":"progress"}\n\ndata: {"id":2}\n\nda', 'ta: ' + data + '\r\n\r\n']) {
         controller.enqueue(new TextEncoder().encode(part))
       }
     },
@@ -51,6 +52,9 @@ it('skips SSE notifications and closes the stream after the matching multiline t
   vi.stubGlobal('fetch', async () => new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8' } }))
   expect((await provider.search({ query })).sources[0]?.url).toBe(page.url)
   expect(cancel).toHaveBeenCalledOnce()
+  // A stream that carries no reply at all still fails as a provider error.
+  vi.stubGlobal('fetch', async () => new Response('event: ping\ndata: keepalive\n\n', { headers: { 'content-type': 'text/event-stream' } }))
+  await expect(provider.search({ query })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
 })
 
 it('distinguishes empty results from malformed replies and never exposes response text', async () => {
