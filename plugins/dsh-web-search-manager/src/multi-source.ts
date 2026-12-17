@@ -86,6 +86,7 @@ export function isPrivateOrLocalUrl(rawUrl: string): boolean {
 /** Group equivalent backend variants so parallel fusion never queries the same index twice. */
 export function searchProviderFamily(id: string): string {
   if (id === 'deepseek-search-api' || id === 'deepseek-official' || id === 'deepseek-managed') return 'deepseek'
+  if (id === 'parallel-keyless') return 'parallel'
   return id
 }
 

@@ -1151,6 +1151,9 @@ importers:
       '@klarkxy/dsh-plugin-kit':
         specifier: workspace:*
         version: link:../dsh-plugin-kit
+      eventsource-parser:
+        specifier: ^3.1.1
+        version: 3.1.1
       zod:
         specifier: 4.6.6
         version: 4.6.6

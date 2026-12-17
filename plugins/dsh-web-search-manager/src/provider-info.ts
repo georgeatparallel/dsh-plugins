@@ -41,6 +41,10 @@ const providerInfo: Record<string, ProviderInfo> = {
     pricing: '免费使用，无需注册或 API Key。',
     pricingUrl: 'https://jina.ai/reader/',
   },
+  'parallel-keyless': {
+    description: '将查询发送到 Parallel Search，无需 API Key。',
+    pricing: '匿名搜索免费，有请求频率限制。',
+  },
   ddg: {
     description: '搜索 DuckDuckGo 公开网页，无需注册或 API Key。',
     pricing: '免费使用，不产生搜索 API 费用。',
@@ -91,6 +95,7 @@ const englishInfo: Record<string, Pick<ProviderInfo, 'description' | 'pricing'>>
   zhipu: { description: 'Get titles, links and summaries through Zhipu basic search without switching to a higher or third-party engine.', pricing: 'Basic search is charged per request; current prices and credits depend on your official account. Queries longer than 70 characters are rejected locally.' },
   'firecrawl-fetch': { description: 'Read page Markdown using the same key as Firecrawl search.', pricing: 'Page reads use Firecrawl credits and are charged separately from search; your official account determines usage.' },
   jina: { description: 'Extract public page Markdown via anonymous Jina Reader, falling back to direct HTTP on failure or local addresses; no key required.', pricing: 'Free to use; no registration or API key required.' },
+  'parallel-keyless': { description: 'Send queries to Parallel Search without an API key.', pricing: 'Anonymous searches are free and rate limited.' },
   ddg: { description: 'Search public DuckDuckGo pages without registration or an API key.', pricing: 'Free to use; no search API fees.' },
   bocha: { description: 'Search Chinese web content, returning titles, links and summaries.', pricing: 'Charged per request: listed price ¥0.036/request; trial credits depend on official offers.' },
   brave: { description: 'Search web pages, news and more with Brave’s independent index.', pricing: '$5 in monthly credits (about 1,000 requests); then $5/1,000 requests. A payment card is required to activate.' },
@@ -206,7 +211,7 @@ function missingPricing(locale: 'zh' | 'en'): string {
 export function usesBundledPricing(provider: ProviderView): boolean {
   if (provider.pricing?.trim()) return false
   const catalogId = bundledCatalogId(provider)
-  return Boolean(catalogId && !['perplexity', 'you', 'linkup', 'zhipu', 'firecrawl-fetch', 'jina'].includes(catalogId) && Object.hasOwn(providerInfo, catalogId))
+  return Boolean(catalogId && !['perplexity', 'you', 'linkup', 'zhipu', 'firecrawl-fetch', 'jina', 'parallel-keyless'].includes(catalogId) && Object.hasOwn(providerInfo, catalogId))
 }
 
 export function searchProviderInfo(provider: ProviderView, locale: 'zh' | 'en' = 'zh'): ProviderInfo {

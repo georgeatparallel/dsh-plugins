@@ -35,6 +35,7 @@ Restart the profile after installing or updating the plugin so the latest search
 - **Billing guardrails**: Sources without per-call tool fees (such as bundled **DuckDuckGo**, host **DeepSeek Search API**, and **DeepSeek search**) join parallel fusion and failover automatically. Per-request or credit-billed providers and unclassified third-party plugin sources require checking **Allow in multi-source fan-out / fallback (may bill per call)** on their row before joining fan-out or fallback chains. If an un-opted paid source is ranked first, it runs alone as your primary choice.
 - **Bundled search backends**:
   - **DuckDuckGo**: works out of the box without registration or an API key.
+  - **Parallel (MCP)** is off by default. Enable it for fusion or failover, or move it to the top and choose **Single** to use it alone. Queries go to Parallel’s free, rate-limited anonymous search service without an API key. The plugin applies your result limit locally. If you also enable the standalone Parallel plugin, fusion uses only the higher-ranked eligible Parallel source.
   - **Key-based providers**: enter and save an API key to use **DeepSeek search** (shares the key configured for model settings), **Exa**, **Brave**, **Bocha**, **Serper**, **Firecrawl**, **Tavily**, **Perplexity**, **You.com**, **Linkup**, or **Zhipu**.
     - **Perplexity**: calls the Search API to return web sources directly without generating an answer.
     - **You.com**: returns web and news snippets directly without extra full-page extraction.

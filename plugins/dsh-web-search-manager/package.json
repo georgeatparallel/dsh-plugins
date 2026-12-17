@@ -78,6 +78,7 @@
   },
   "dependencies": {
     "@klarkxy/dsh-plugin-kit": "workspace:*",
+    "eventsource-parser": "^3.1.1",
     "zod": "^4.1.5"
   },
   "peerDependencies": {

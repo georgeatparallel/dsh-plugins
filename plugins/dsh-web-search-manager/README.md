@@ -35,6 +35,7 @@ dsh plugin --profile web add @klarkxy/dsh-web-search-manager
 - **计费安全护栏**：免按次工具费的搜索源（如内置 **DuckDuckGo**、宿主 **DeepSeek Search API** 与 **DeepSeek 搜索**）默认可参与多源融合或主备回退；按次或按积分计费的服务以及未声明计费类型的第三方插件源，需在对应条目上单独勾选「允许参与多源并发／回退（可能产生按次费用）」后才会加入扇出或后备链。若未勾选的按次计费源被排在第一位，则仅单独调用该首选源。
 - **内置搜索后端**：
   - **DuckDuckGo**：无需注册或 API Key，开箱即用。
+  - **Parallel (MCP)**：默认关闭，无需 API Key。开启后可参与多源融合和主备降级。要单独使用，请将它排在首位并选择「单源」。查询会发送到 Parallel 的匿名搜索服务，免费额度有限，结果条数在本地截取。若同时启用独立的 Parallel 插件，多源融合只调用两者中排名靠前且允许参与的一个。
   - **需配置 Key 的内置后端**：支持 **DeepSeek 搜索**（与模型设置共用 Key）、**Exa**、**Brave**、**博查**、**Serper**、**Firecrawl**、**Tavily**、**Perplexity**、**You.com**、**Linkup** 与 **智谱**，填写对应 API Key 并保存后即可使用。
     - **Perplexity**：调用 Search API 直接返回网页来源，不生成回答。
     - **You.com**：直接返回网页与新闻摘要，不额外提取全文。

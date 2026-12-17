@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { WebRuntime } from '@deepseek-ai/dsh-web'
 import { registerBuiltins } from './builtins.ts'
+import { searchProviderInfo, usesBundledPricing } from './provider-info.ts'
 import { WebSearchManager } from './manager.ts'
 import { defaultSettings, type WebSettings } from './contracts.ts'
 
@@ -13,7 +14,7 @@ afterEach(async () => {
 })
 
 describe('builtin web providers', () => {
-  it('registers a keyless search engine plus DeepSeek, Exa, and hidden HTTP fetch', async () => {
+  it('registers keyless search engines plus DeepSeek, Exa, and hidden HTTP fetch', async () => {
     vi.stubEnv('DSH_WEB_SEARCH_PROVIDER', undefined)
     vi.stubEnv('DSH_WEB_FETCH_PROVIDER', undefined)
     const web = new WebRuntime(new Context(), { searchProvider: { get: () => undefined }, fetchProvider: { get: () => undefined } } as never)
@@ -29,7 +30,7 @@ describe('builtin web providers', () => {
     expect(providers.map(row => `${row.kind}:${row.id}`).sort()).toEqual([
       'fetch:firecrawl', 'fetch:http-managed', 'fetch:jina',
       'search:bocha', 'search:brave', 'search:ddg', 'search:deepseek-managed',
-      'search:exa', 'search:firecrawl', 'search:linkup', 'search:perplexity', 'search:serper', 'search:tavily', 'search:you', 'search:zhipu',
+      'search:exa', 'search:firecrawl', 'search:linkup', 'search:parallel-keyless', 'search:perplexity', 'search:serper', 'search:tavily', 'search:you', 'search:zhipu',
     ])
     expect(providers.find(row => row.id === 'ddg')).toMatchObject({
       kind: 'search', billing: 'none', configured: true, label: 'DuckDuckGo',
@@ -89,4 +90,50 @@ describe('integrated Tavily configuration compatibility', () => {
     off()
     expect(manager.status().providers).toHaveLength(0)
   })
+})
+
+it('keeps the standalone Parallel selection and routes keyless searches through the chosen mode', async () => {
+  const web = new WebRuntime(new Context(), { searchProvider: { get: () => undefined }, fetchProvider: { get: () => undefined } } as never)
+  const standalone = vi.fn(async () => ({ sources: [{ url: 'https://example.org/plugin' }], truncated: false }))
+  web.registerSearchProvider({ id: 'parallel', available: () => true, search: standalone })
+  const backup = vi.fn(async () => ({ sources: [{ url: 'https://example.org/backup' }], truncated: false }))
+  web.registerSearchProvider({ id: 'ddg', available: () => true, search: backup })
+  const transport = vi.fn(async () => Response.json({
+    jsonrpc: '2.0', id: 1, result: { structuredContent: { results: [{ url: 'https://example.org/mcp' }] } },
+  }))
+  vi.stubGlobal('fetch', transport)
+  const initial = { ...defaultSettings(), searchOrder: ['parallel'], searchProvider: 'parallel' }
+  const resolveCredential = async () => undefined
+  const manager = new WebSearchManager({ web, initial, save: async () => {}, resolveCredential })
+  fixtures.push(manager)
+  const off = registerBuiltins(web, { settings: () => manager.status().settings, resolveCredential })
+  await manager.refresh()
+  const row = manager.status().providers.find(p => p.id === 'parallel-keyless')!
+  expect(row).toMatchObject({ configured: true, billing: 'none', configurationOwned: true })
+  expect(row.credentialRef).toBeUndefined()
+  expect(searchProviderInfo(row, 'en').description).toContain('without an API key')
+  expect(searchProviderInfo(row, 'zh').pricing).toContain('免费')
+  expect(usesBundledPricing(row)).toBe(false)
+  const request = { query: 'documentation' }
+  await web.search(request)
+  expect(standalone).toHaveBeenCalledOnce()
+  expect(transport).not.toHaveBeenCalled()
+
+  const select = async (searchMode: WebSettings['searchMode']) => {
+    const { revision, ...settings } = manager.status().settings
+    await manager.update({ ...settings, searchMode, searchOrder: ['parallel-keyless', 'parallel', 'ddg'],
+      multiSourceOptIn: ['search:parallel'] }, revision)
+  }
+  await select('single')
+  expect((await web.search(request)).sources.map(s => s.url)).toEqual(['https://example.org/mcp'])
+  expect(backup).not.toHaveBeenCalled()
+  await select('fusion')
+  expect((await web.search(request)).sources.map(s => s.url)).toEqual(['https://example.org/mcp', 'https://example.org/backup'])
+  expect(standalone).toHaveBeenCalledOnce()
+  await select('failover')
+  transport.mockResolvedValueOnce(new Response(null, { status: 429 }))
+  expect((await web.search(request)).sources[0]?.url).toBe('https://example.org/plugin')
+  expect(transport).toHaveBeenCalledTimes(3)
+  expect(manager.status().providers.find(p => p.id === 'parallel-keyless')?.failures).toBe(1)
+  off()
 })
